@@ -55,6 +55,14 @@ class GymExercise {
   /// True for the exercises the camera can count (same id as the camera spec).
   bool get cameraTracked => cameraExerciseIds.contains(id);
 
+  /// Dumbbell and kettlebell work: the weight is logged per hand, the way
+  /// people remember it ("the 17.5s"), and the app shows the total.
+  bool get perHand => equipment == Equipment.dumbbell || equipment == Equipment.kettlebell;
+
+  /// One dumbbell or kettlebell at a time (one-arm rows, goblet squats): the
+  /// weight is that one weight and there is no total to show.
+  bool get oneSided => oneSidedIds.contains(id);
+
   /// "Works chest; also triceps and shoulders."
   String get musclesText {
     String join(List<MuscleGroup> m) {
@@ -161,6 +169,9 @@ const gymExercises = <GymExercise>[
   GymExercise('dumbbell_pullover', 'Dumbbell pullover', _c, _db, [_chest, _lats], [_tri]),
   GymExercise('floor_press', 'Floor press', _c, _bb, [_chest], [_tri]),
   GymExercise('svend_press', 'Svend press', _c, _other, [_chest], [_delts]),
+  GymExercise('cable_chest_press', 'Cable chest press', _c, _cab, [_chest], [_tri, _delts]),
+  GymExercise('incline_cable_fly', 'Incline cable fly', _c, _cab, [_chest], [_delts]),
+  GymExercise('landmine_chest_press', 'Landmine chest press', _c, _bb, [_chest], [_delts, _tri]),
 
   // Back
   GymExercise(
@@ -199,6 +210,18 @@ const gymExercises = <GymExercise>[
   GymExercise('barbell_shrug', 'Barbell shrug', _b, _bb, [_traps], [_fore]),
   GymExercise('dumbbell_shrug', 'Dumbbell shrug', _b, _db, [_traps], [_fore]),
   GymExercise('face_pull', 'Face pull', _b, _cab, [_delts, _traps], []),
+  GymExercise('meadows_row', 'Meadows row', _b, _bb, [_lats], [_traps, _bi]),
+  GymExercise('landmine_row', 'Landmine T-bar row', _b, _bb, [_lats, _traps], [_bi]),
+  GymExercise(
+    'chest_supported_dumbbell_row',
+    'Chest-supported dumbbell row',
+    _b,
+    _db,
+    [_lats, _traps],
+    [_bi],
+  ),
+  GymExercise('reverse_hyper', 'Reverse hyper', _b, _mach, [_lowBack, _glutes], [_hams]),
+  GymExercise('dead_hang', 'Dead hang', _b, _bw, [_fore], [_lats]),
 
   // Shoulders
   GymExercise('overhead_press', 'Overhead press', _s, _bb, [_delts], [_tri, _traps, _abs]),
@@ -217,6 +240,9 @@ const gymExercises = <GymExercise>[
   GymExercise('upright_row', 'Upright row', _s, _bb, [_delts, _traps], [_bi]),
   GymExercise('handstand_push_up', 'Handstand push-up', _s, _bw, [_delts], [_tri, _traps]),
   GymExercise('pike_push_up', 'Pike push-up', _s, _bw, [_delts], [_tri, _chest]),
+  GymExercise('seated_dumbbell_press', 'Seated dumbbell press', _s, _db, [_delts], [_tri]),
+  GymExercise('cable_rear_delt_fly', 'Cable rear delt fly', _s, _cab, [_delts], [_traps]),
+  GymExercise('lu_raise', 'Lu raise', _s, _db, [_delts], [_traps]),
 
   // Arms
   GymExercise('barbell_curl', 'Barbell curl', _a, _bb, [_bi], [_fore]),
@@ -248,9 +274,19 @@ const gymExercises = <GymExercise>[
   GymExercise('diamond_push_up', 'Diamond push-up', _a, _bw, [_tri], [_chest, _delts]),
   GymExercise('wrist_curl', 'Wrist curl', _a, _db, [_fore]),
   GymExercise('reverse_wrist_curl', 'Reverse wrist curl', _a, _db, [_fore]),
+  GymExercise('zottman_curl', 'Zottman curl', _a, _db, [_bi], [_fore]),
+  GymExercise('bayesian_curl', 'Bayesian cable curl', _a, _cab, [_bi]),
+  GymExercise('rope_hammer_curl', 'Rope hammer curl', _a, _cab, [_bi], [_fore]),
+  GymExercise('jm_press', 'JM press', _a, _bb, [_tri], [_chest]),
   GymExercise('farmers_carry', "Farmer's carry", _a, _db, [_fore, _traps], [_abs, _glutes]),
 
   // Legs
+  GymExercise('pendulum_squat', 'Pendulum squat', _l, _mach, [_quads], [_glutes]),
+  GymExercise('belt_squat', 'Belt squat', _l, _mach, [_quads, _glutes], [_hams]),
+  GymExercise('cable_pull_through', 'Cable pull-through', _l, _cab, [_glutes, _hams], [_lowBack]),
+  GymExercise('glute_ham_raise', 'Glute-ham raise', _l, _bw, [_hams], [_glutes, _calves]),
+  GymExercise('hip_thrust_machine', 'Hip thrust machine', _l, _mach, [_glutes], [_hams]),
+  GymExercise('leg_press_calf_raise', 'Leg press calf raise', _l, _mach, [_calves]),
   GymExercise('back_squat', 'Back squat', _l, _bb, [_quads, _glutes], [_hams, _lowBack, _abs]),
   GymExercise('front_squat', 'Front squat', _l, _bb, [_quads], [_glutes, _abs]),
   GymExercise('squat', 'Bodyweight squat', _l, _bw, [_quads, _glutes], [_hams]),
@@ -325,6 +361,9 @@ const gymExercises = <GymExercise>[
   GymExercise('v_up', 'V-up', _core, _bw, [_abs]),
   GymExercise('woodchopper', 'Cable woodchopper', _core, _cab, [_obl], [_abs, _delts]),
   GymExercise('pallof_press', 'Pallof press', _core, _band, [_obl, _abs]),
+  GymExercise('hanging_knee_raise', 'Hanging knee raise', _core, _bw, [_abs], [_obl, _fore]),
+  GymExercise('decline_crunch', 'Decline crunch', _core, _bw, [_abs]),
+  GymExercise('copenhagen_plank', 'Copenhagen plank', _core, _bw, [_obl], [_abs]),
 
   // Cardio
   GymExercise(
@@ -383,3 +422,73 @@ const gymExercises = <GymExercise>[
 final _byId = {for (final e in gymExercises) e.id: e};
 
 GymExercise? gymExerciseById(String id) => _byId[id];
+
+/// The lifts most coaches prescribe for each group, shown first under
+/// "Recommended". Everything else stays one tap away under "More".
+const recommendedIds = <GymCategory, List<String>>{
+  GymCategory.chest: [
+    'bench_press',
+    'incline_dumbbell_press',
+    'dumbbell_bench_press',
+    'chest_dip',
+    'cable_crossover',
+    'push_up',
+  ],
+  GymCategory.back: [
+    'pull_up',
+    'lat_pulldown',
+    'barbell_row',
+    'seated_cable_row',
+    'one_arm_dumbbell_row',
+    'deadlift',
+  ],
+  GymCategory.shoulders: [
+    'overhead_press',
+    'seated_dumbbell_press',
+    'lateral_raise',
+    'cable_lateral_raise',
+    'rear_delt_fly',
+    'arnold_press',
+  ],
+  GymCategory.arms: [
+    'barbell_curl',
+    'incline_dumbbell_curl',
+    'hammer_curl',
+    'rope_pushdown',
+    'overhead_tricep_extension',
+    'skull_crusher',
+  ],
+  GymCategory.legs: [
+    'back_squat',
+    'romanian_deadlift',
+    'leg_press',
+    'bulgarian_split_squat',
+    'lying_leg_curl',
+    'hip_thrust',
+    'standing_calf_raise',
+  ],
+  GymCategory.core: [
+    'plank',
+    'hanging_leg_raise',
+    'cable_crunch',
+    'ab_wheel_rollout',
+    'pallof_press',
+  ],
+  GymCategory.cardio: ['treadmill_run', 'cycling', 'rowing_machine', 'stair_climber', 'jump_rope'],
+  GymCategory.fullBody: ['thruster', 'clean', 'clean_and_press', 'burpee', 'box_jump'],
+};
+
+/// Exercises done one arm (or leg) at a time with a single dumbbell or
+/// kettlebell: the weight is that one weight, with no total.
+const oneSidedIds = {
+  'one_arm_dumbbell_row',
+  'concentration_curl',
+  'meadows_row',
+  'tricep_kickback',
+  'single_leg_calf_raise',
+  'kettlebell_clean',
+  'turkish_get_up',
+  'goblet_squat',
+  'kettlebell_swing',
+  'dumbbell_pullover',
+};

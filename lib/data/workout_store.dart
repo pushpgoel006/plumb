@@ -1,7 +1,13 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../ai/weekly_report.dart';
 import '../engine/rep_counter.dart';
+import '../gym/gym_catalog.dart';
+import 'routines.dart';
+import 'units.dart';
 
 /// One finished set, as stored.
 class SavedSet {
@@ -13,6 +19,8 @@ class SavedSet {
     required this.fullReps,
     required this.shortReps,
     required this.formScore,
+    this.fatigueWarned = false,
+    this.entryId,
   });
 
   final int? id;
@@ -25,11 +33,19 @@ class SavedSet {
   /// Average score of the full reps, 0..100. Null when there were none.
   final int? formScore;
 
+  /// True when the fatigue warning fired during the set.
+  final bool fatigueWarned;
+
+  /// The gym log entry this set was saved into, so it isn't counted twice.
+  /// Null for camera sets from before camera and log were joined.
+  final int? entryId;
+
   factory SavedSet.fromReps({
     required String exerciseId,
     required DateTime startedAt,
     required Duration duration,
     required List<RepRecord> reps,
+    bool fatigueWarned = false,
   }) {
     final full = reps.where((r) => r.full).toList();
     return SavedSet(
@@ -38,6 +54,7 @@ class SavedSet {
       duration: duration,
       fullReps: full.length,
       shortReps: reps.length - full.length,
+      fatigueWarned: fatigueWarned,
       formScore: full.isEmpty
           ? null
           : (full.fold<int>(0, (sum, r) => sum + r.score) / full.length).round(),
@@ -52,6 +69,8 @@ class SavedSet {
     fullReps: row['full_reps'] as int,
     shortReps: row['short_reps'] as int,
     formScore: row['form_score'] as int?,
+    fatigueWarned: row['fatigue_warned'] == 1,
+    entryId: row['entry_id'] as int?,
   );
 }
 
@@ -65,14 +84,11 @@ class LogSet {
 
   /// "60 kg × 10", "60 kg", "10 reps".
   String get text {
-    final w = weightKg == null ? null : '${_trim(weightKg!)} kg';
+    final w = weightKg == null ? null : formatWeight(weightKg!);
     final r = reps == null ? null : '$reps';
     if (w != null && r != null) return '$w × $r';
     return w ?? '$r reps';
   }
-
-  static String _trim(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 }
 
 /// One exercise logged in the gym.
@@ -90,10 +106,14 @@ class LogEntry {
   final List<LogSet> sets;
 
   /// "3 sets: 60 kg × 10, 60 kg × 8, 55 kg × 8", or "Logged without sets".
+  /// Dumbbell work says the weights are per hand.
   String get summary {
     if (sets.isEmpty) return 'Logged without sets';
     final n = sets.length;
-    return '$n ${n == 1 ? 'set' : 'sets'}: ${sets.map((s) => s.text).join(', ')}';
+    final ex = gymExerciseById(exerciseId);
+    final perHand = ex != null && ex.perHand && !ex.oneSided && sets.any((s) => s.weightKg != null);
+    return '$n ${n == 1 ? 'set' : 'sets'}${perHand ? ' (per hand)' : ''}: '
+        '${sets.map((s) => s.text).join(', ')}';
   }
 }
 
@@ -129,11 +149,12 @@ class WorkoutStore {
     final path = p.join(await getDatabasesPath(), 'plumb.db');
     final db = await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, from, _) async {
         if (from < 2) await _createLogTables(db);
         if (from < 3) await _createV3Tables(db);
+        if (from < 4) await _createV4Columns(db);
       },
       onCreate: (db, _) async {
         await _createLogTables(db);
@@ -160,6 +181,7 @@ class WorkoutStore {
         await db.execute('CREATE INDEX sets_by_exercise ON sets(exercise_id, started_at)');
         // Needs the sets and log tables above.
         await _createV3Tables(db);
+        await _createV4Columns(db);
       },
     );
     return WorkoutStore._(db);
@@ -224,15 +246,255 @@ class WorkoutStore {
   }
 
   // ---------------------------------------------------------------------------
+  // Routines and workout sessions
+  // ---------------------------------------------------------------------------
+
+  Future<List<Routine>> routines() async {
+    final rows = await _db.query('routines', orderBy: 'created_at DESC');
+    if (rows.isEmpty) return const [];
+    final items = await _db.query('routine_items', orderBy: 'routine_id, idx');
+    final byRoutine = <int, List<RoutineItem>>{};
+    for (final i in items) {
+      byRoutine
+          .putIfAbsent(i['routine_id'] as int, () => [])
+          .add(
+            RoutineItem(
+              exerciseId: i['exercise_id'] as String,
+              targetSets: i['target_sets'] as int?,
+              targetReps: i['target_reps'] as int?,
+              targetWeightKg: (i['target_weight_kg'] as num?)?.toDouble(),
+            ),
+          );
+    }
+    return [
+      for (final r in rows)
+        Routine(
+          id: r['id'] as int,
+          name: r['name'] as String,
+          source: r['source'] as String,
+          items: byRoutine[r['id']] ?? const [],
+        ),
+    ];
+  }
+
+  /// Inserts a new routine, or replaces an existing one's name and items.
+  Future<int> saveRoutine(Routine routine) {
+    return _db.transaction((txn) async {
+      final int id;
+      if (routine.id == null) {
+        id = await txn.insert('routines', {
+          'name': routine.name,
+          'source': routine.source,
+          'created_at': DateTime.now().millisecondsSinceEpoch,
+        });
+      } else {
+        id = routine.id!;
+        await txn.update('routines', {'name': routine.name}, where: 'id = ?', whereArgs: [id]);
+        await txn.delete('routine_items', where: 'routine_id = ?', whereArgs: [id]);
+      }
+      for (var i = 0; i < routine.items.length; i++) {
+        final it = routine.items[i];
+        await txn.insert('routine_items', {
+          'routine_id': id,
+          'idx': i,
+          'exercise_id': it.exerciseId,
+          'target_sets': it.targetSets,
+          'target_reps': it.targetReps,
+          'target_weight_kg': it.targetWeightKg,
+        });
+      }
+      return id;
+    });
+  }
+
+  Future<void> deleteRoutine(int id) async {
+    await _db.delete('routine_items', where: 'routine_id = ?', whereArgs: [id]);
+    await _db.delete('routines', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Starts a workout session; entries logged during it carry its id.
+  Future<int> startWorkout({int? routineId}) => _db.insert('workouts', {
+    'started_at': DateTime.now().millisecondsSinceEpoch,
+    'routine_id': routineId,
+  });
+
+  Future<void> finishWorkout(int id) => _db.update(
+    'workouts',
+    {'ended_at': DateTime.now().millisecondsSinceEpoch},
+    where: 'id = ?',
+    whereArgs: [id],
+  );
+
+  /// Removes a workout that ended with nothing logged.
+  Future<void> discardEmptyWorkout(int id) async {
+    final n = Sqflite.firstIntValue(
+      await _db.rawQuery('SELECT COUNT(*) FROM log_entries WHERE workout_id = ?', [id]),
+    );
+    if ((n ?? 0) == 0) await _db.delete('workouts', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Version 4: camera sets point at the log entry they were saved into.
+  static Future<void> _createV4Columns(DatabaseExecutor db) async {
+    await db.execute('ALTER TABLE sets ADD COLUMN entry_id INTEGER');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Backup
+  // ---------------------------------------------------------------------------
+
+  /// Every table, parents before children, so a restore can insert in order.
+  static const backupTables = [
+    'routines',
+    'routine_items',
+    'workouts',
+    'log_entries',
+    'log_sets',
+    'sets',
+    'reps',
+    'weekly_reports',
+  ];
+
+  static const backupFormat = 'plumb-backup';
+
+  /// All your data as one JSON-ready map.
+  Future<Map<String, Object?>> exportAll() async {
+    return {
+      'format': backupFormat,
+      'version': 4,
+      'exported_at': DateTime.now().toIso8601String(),
+      'tables': {for (final t in backupTables) t: await _db.query(t)},
+    };
+  }
+
+  /// Replaces all data with a backup made by [exportAll]. Throws a
+  /// [FormatException] (and changes nothing) if it isn't one.
+  Future<int> importAll(Map<String, Object?> backup) async {
+    if (backup['format'] != backupFormat || backup['tables'] is! Map) {
+      throw const FormatException('This file is not a Plumb backup.');
+    }
+    final tables = backup['tables']! as Map;
+    var rows = 0;
+    await _db.transaction((txn) async {
+      for (final t in backupTables.reversed) {
+        await txn.delete(t);
+      }
+      for (final t in backupTables) {
+        final list = tables[t];
+        if (list is! List) continue;
+        for (final row in list) {
+          if (row is! Map) continue;
+          await txn.insert(t, Map<String, Object?>.from(row));
+          rows++;
+        }
+      }
+    });
+    return rows;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Camera sets in the gym log
+  // ---------------------------------------------------------------------------
+
+  /// Puts a counted camera set into the gym log: added to the entry for the
+  /// same exercise logged in the last [window] (another set of the same
+  /// exercise), or a new entry. Returns the entry id.
+  Future<int> logCameraSet(
+    int setId,
+    String exerciseId,
+    DateTime at,
+    LogSet set, {
+    Duration window = const Duration(minutes: 45),
+  }) async {
+    final recent = await _db.query(
+      'log_entries',
+      columns: ['id'],
+      where: 'exercise_id = ? AND logged_at >= ?',
+      whereArgs: [exerciseId, at.subtract(window).millisecondsSinceEpoch],
+      orderBy: 'logged_at DESC',
+      limit: 1,
+    );
+    final int entryId;
+    if (recent.isEmpty) {
+      entryId = await addLogEntry(exerciseId, at, [set]);
+    } else {
+      entryId = recent.first['id'] as int;
+      await appendLogSet(entryId, set);
+    }
+    await linkCameraSet(setId, entryId);
+    return entryId;
+  }
+
+  Future<void> linkCameraSet(int setId, int entryId) =>
+      _db.update('sets', {'entry_id': entryId}, where: 'id = ?', whereArgs: [setId]);
+
+  /// Adds one set to the end of an entry.
+  Future<void> appendLogSet(int entryId, LogSet set) async {
+    final n = Sqflite.firstIntValue(
+      await _db.rawQuery('SELECT COALESCE(MAX(idx), 0) FROM log_sets WHERE entry_id = ?', [
+        entryId,
+      ]),
+    );
+    await _db.insert('log_sets', {
+      'entry_id': entryId,
+      'idx': (n ?? 0) + 1,
+      'weight_kg': set.weightKg,
+      'reps': set.reps,
+    });
+  }
+
+  /// Replaces an entry's sets (editing a logged exercise).
+  Future<void> updateLogEntry(int entryId, List<LogSet> sets) {
+    return _db.transaction((txn) async {
+      await txn.delete('log_sets', where: 'entry_id = ?', whereArgs: [entryId]);
+      for (var i = 0; i < sets.length; i++) {
+        await txn.insert('log_sets', {
+          'entry_id': entryId,
+          'idx': i + 1,
+          'weight_kg': sets[i].weightKg,
+          'reps': sets[i].reps,
+        });
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Weekly reports
+  // ---------------------------------------------------------------------------
+
+  Future<WeeklyReport?> weeklyReport(DateTime weekStart) async {
+    final rows = await _db.query(
+      'weekly_reports',
+      where: 'week_start = ?',
+      whereArgs: [weekStart.millisecondsSinceEpoch],
+    );
+    if (rows.isEmpty) return null;
+    final stats = jsonDecode(rows.first['stats'] as String) as Map<String, Object?>;
+    return WeeklyReport(
+      weekStart: weekStart,
+      stats: stats,
+      text: rows.first['text'] as String,
+      byCoach: stats['_by_coach'] == true,
+    );
+  }
+
+  Future<void> saveWeeklyReport(WeeklyReport report) => _db.insert('weekly_reports', {
+    'week_start': report.weekStart.millisecondsSinceEpoch,
+    'stats': jsonEncode({...report.stats, '_by_coach': report.byCoach}),
+    'text': report.text,
+    'created_at': DateTime.now().millisecondsSinceEpoch,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  // ---------------------------------------------------------------------------
   // Gym log
   // ---------------------------------------------------------------------------
 
   /// Logs one exercise. [sets] may be empty: the exercise is logged on its own.
-  Future<int> addLogEntry(String exerciseId, DateTime at, List<LogSet> sets) {
+  Future<int> addLogEntry(String exerciseId, DateTime at, List<LogSet> sets, {int? workoutId}) {
     return _db.transaction((txn) async {
       final id = await txn.insert('log_entries', {
         'exercise_id': exerciseId,
         'logged_at': at.millisecondsSinceEpoch,
+        'workout_id': ?workoutId,
       });
       for (var i = 0; i < sets.length; i++) {
         await txn.insert('log_sets', {
@@ -247,6 +509,7 @@ class WorkoutStore {
   }
 
   Future<void> deleteLogEntry(int id) async {
+    await _db.update('sets', {'entry_id': null}, where: 'entry_id = ?', whereArgs: [id]);
     await _db.delete('log_sets', where: 'entry_id = ?', whereArgs: [id]);
     await _db.delete('log_entries', where: 'id = ?', whereArgs: [id]);
   }
@@ -327,6 +590,7 @@ class WorkoutStore {
         'full_reps': set.fullReps,
         'short_reps': set.shortReps,
         'form_score': set.formScore,
+        'fatigue_warned': set.fatigueWarned ? 1 : 0,
       });
       final batch = txn.batch();
       for (final r in reps) {

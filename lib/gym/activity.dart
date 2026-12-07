@@ -138,7 +138,14 @@ Map<DateTime, DayActivity> buildActivity({
 }) {
   final byDay = <DateTime, List<ActivityItem>>{};
 
+  // Camera sets saved into a log entry show as part of that entry.
+  final linked = <int, List<SavedSet>>{};
   for (final s in cameraSets) {
+    if (s.entryId case final id?) linked.putIfAbsent(id, () => []).add(s);
+  }
+
+  for (final s in cameraSets) {
+    if (s.entryId != null) continue;
     final ex = gymExerciseById(s.exerciseId);
     if (ex == null) continue;
     final short = s.shortReps > 0 ? ', ${s.shortReps} short' : '';
@@ -157,9 +164,15 @@ Map<DateTime, DayActivity> buildActivity({
   for (final e in logEntries) {
     final ex = gymExerciseById(e.exerciseId);
     if (ex == null) continue;
+    final camera = linked[e.id] ?? const <SavedSet>[];
+    final forms = [for (final s in camera) ?s.formScore];
+    final detail = camera.isEmpty
+        ? e.summary
+        : '${e.summary}. Counted by camera'
+              '${forms.isEmpty ? '' : ', form ${(forms.reduce((a, b) => a + b) / forms.length).round()}'}';
     byDay
         .putIfAbsent(dayOf(e.loggedAt), () => [])
-        .add(ActivityItem(exercise: ex, at: e.loggedAt, detail: e.summary, logEntryId: e.id));
+        .add(ActivityItem(exercise: ex, at: e.loggedAt, detail: detail, logEntryId: e.id));
   }
 
   return {for (final e in byDay.entries) e.key: DayActivity(e.key, e.value)};

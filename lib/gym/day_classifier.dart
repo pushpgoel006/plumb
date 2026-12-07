@@ -58,7 +58,9 @@ DayFocus classifyDay(Iterable<GymExercise> exercises) {
   if (focus.length > 1) focus.remove(BodyRegion.forearms);
 
   final String label;
-  if (focus.length >= 4) {
+  if (focus.length >= 4 && !focus.contains(BodyRegion.legs)) {
+    label = 'Upper body day';
+  } else if (focus.length >= 4) {
     label = 'Full body day';
   } else if (focus.length == 2 &&
       focus.contains(BodyRegion.biceps) &&

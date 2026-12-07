@@ -13,6 +13,15 @@ import '../widgets/log_sheet.dart';
 import '../widgets/pr_celebration.dart';
 import 'exercise_detail_screen.dart';
 import '../widgets/soft_card.dart';
+import '../../data/routines.dart';
+import 'routine_editor_screen.dart';
+import 'plan_generator_screen.dart';
+import 'routine_run_screen.dart';
+import 'settings_screen.dart';
+import '../../engine/exercises.dart';
+import 'guide_screen.dart';
+import 'live_screen.dart';
+import 'setup_screen.dart';
 
 /// Gym log: pick any exercise, log weight and reps (or just the exercise).
 /// Today's entries sit at the top with the day's muscle focus.
@@ -28,8 +37,15 @@ class LogScreen extends StatefulWidget {
 
 class _LogScreenState extends State<LogScreen> {
   final _search = TextEditingController();
-  GymCategory? _category;
   List<LogEntry> _today = const [];
+  List<Routine> _routines = const [];
+
+  /// How often each exercise was logged lately, for the "Yours" lists.
+  Map<String, int> _usage = const {};
+
+  /// Groups opened, and groups showing every exercise rather than the top few.
+  final Set<GymCategory> _open = {};
+  final Set<GymCategory> _showAll = {};
 
   @override
   void didChangeDependencies() {
@@ -46,7 +62,45 @@ class _LogScreenState extends State<LogScreen> {
   Future<void> _loadToday() async {
     final store = AppScope.storeOf(context);
     final entries = await store.logEntries(since: dayOf(DateTime.now()));
-    if (mounted) setState(() => _today = entries);
+    final routines = await store.routines();
+    final recent = await store.logEntries(
+      since: DateTime.now().subtract(const Duration(days: 180)),
+    );
+    final usage = <String, int>{};
+    for (final e in recent) {
+      usage[e.exerciseId] = (usage[e.exerciseId] ?? 0) + 1;
+    }
+    if (mounted) {
+      setState(() {
+        _today = entries;
+        _routines = routines;
+        _usage = usage;
+      });
+    }
+  }
+
+  Future<void> _openEditor(Routine? routine) async {
+    final changed = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => RoutineEditorScreen(routine: routine)));
+    if (changed == true) await _loadToday();
+  }
+
+  Future<void> _makePlan() async {
+    final saved = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => const PlanGeneratorScreen()));
+    if (saved == true) await _loadToday();
+  }
+
+  Future<void> _startRoutine(Routine routine) async {
+    final logged = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => RoutineRunScreen(routine: routine)));
+    if (logged == true) {
+      await _loadToday();
+      widget.onLogged();
+    }
   }
 
   Future<void> _log(GymExercise ex) async {
@@ -79,6 +133,41 @@ class _LogScreenState extends State<LogScreen> {
       );
   }
 
+  /// Counts a set with the camera. The first time with an exercise shows the
+  /// 3D guide; after that it goes straight to the phone setup. The set lands
+  /// in today's log.
+  Future<void> _camera(GymExercise ex) async {
+    final spec = exercises.where((s) => s.id == ex.id).firstOrNull;
+    if (spec == null) return;
+    final store = AppScope.storeOf(context);
+    final firstTime = (await store.sets(exerciseId: ex.id, limit: 1)).isEmpty;
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => firstTime ? GuideScreen(spec: spec) : SetupScreen(spec: spec),
+      ),
+    );
+    await _loadToday();
+    widget.onLogged();
+  }
+
+  Future<void> _autoDetect() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LiveScreen()));
+    await _loadToday();
+    widget.onLogged();
+  }
+
+  /// Fixes a logged entry's sets.
+  Future<void> _edit(LogEntry entry) async {
+    final ex = gymExerciseById(entry.exerciseId);
+    if (ex == null) return;
+    final store = AppScope.storeOf(context);
+    final id = await showLogSheet(context, store, ex, editing: entry);
+    if (id == null || !mounted) return;
+    await _loadToday();
+    widget.onLogged();
+  }
+
   Future<void> _delete(LogEntry entry) async {
     final store = AppScope.storeOf(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -108,95 +197,125 @@ class _LogScreenState extends State<LogScreen> {
     final q = _search.text.trim().toLowerCase();
     return [
       for (final e in gymExercises)
-        if ((_category == null || e.category == _category) &&
-            (q.isEmpty ||
-                e.name.toLowerCase().contains(q) ||
-                e.equipment.label.toLowerCase().contains(q) ||
-                e.primary.any((m) => m.label.toLowerCase().contains(q))))
+        if (e.name.toLowerCase().contains(q) ||
+            e.equipment.label.toLowerCase().contains(q) ||
+            e.primary.any((m) => m.label.toLowerCase().contains(q)))
           e,
     ];
   }
 
+  void _toggle(GymCategory c) => setState(() => _open.contains(c) ? _open.remove(c) : _open.add(c));
+
   @override
   Widget build(BuildContext context) {
-    final matches = _matches;
-    final grouped = _category == null && _search.text.trim().isEmpty;
+    final searching = _search.text.trim().isNotEmpty;
+    final matches = searching ? _matches : const <GymExercise>[];
     return CustomScrollView(
       slivers: [
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(Space.gutter, Space.xl, Space.gutter, 0),
           sliver: SliverList.list(
             children: [
-              Text('Log', style: AppType.display),
-              Text(DateFormat('EEEE d MMMM').format(DateTime.now()), style: AppType.small),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Workout', style: AppType.display),
+                        Text(
+                          DateFormat('EEEE d MMMM').format(DateTime.now()),
+                          style: AppType.small,
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () async {
+                      await Navigator.of(
+                        context,
+                      ).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
+                      // A restore may have replaced everything.
+                      await _loadToday();
+                      widget.onLogged();
+                    },
+                    tooltip: 'Settings',
+                    icon: const Icon(Icons.settings_outlined),
+                    style: IconButton.styleFrom(backgroundColor: Palette.surface),
+                  ),
+                ],
+              ),
               const SizedBox(height: Space.l),
-              _TodayCard(entries: _today, onDelete: _delete),
+              _RoutinesSection(
+                routines: _routines,
+                canSaveToday: _today.isNotEmpty,
+                onStart: _startRoutine,
+                onEdit: (r) => _openEditor(r),
+                onNew: () => _openEditor(null),
+                onPlan: _makePlan,
+                onSaveToday: () =>
+                    _openEditor(Routine(name: '', items: routineItemsFromEntries(_today))),
+              ),
+              const SizedBox(height: Space.l),
+              _CameraCard(onTap: _autoDetect),
+              const SizedBox(height: Space.l),
+              _TodayCard(entries: _today, onDelete: _delete, onEdit: _edit),
               const SizedBox(height: Space.l),
               _SearchField(controller: _search, onChanged: () => setState(() {})),
               const SizedBox(height: Space.m),
             ],
           ),
         ),
-        SliverToBoxAdapter(
-          child: SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
-              children: [
-                _CategoryChip(
-                  label: 'All',
-                  selected: _category == null,
-                  onTap: () => setState(() => _category = null),
-                ),
-                for (final c in GymCategory.values)
-                  _CategoryChip(
-                    label: c.label,
-                    selected: _category == c,
-                    onTap: () => setState(() => _category = c),
-                  ),
-              ],
-            ),
-          ),
-        ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(Space.gutter, Space.m, Space.gutter, navClearance),
-          sliver: matches.isEmpty
-              ? SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: Space.xl),
-                    child: Text(
-                      'No exercise matches "${_search.text.trim()}". Try a shorter word, like '
-                      '"press" or "curl".',
-                      style: AppType.body,
-                    ),
-                  ),
-                )
-              : SliverList.builder(
-                  itemCount: matches.length,
-                  itemBuilder: (context, i) {
-                    final e = matches[i];
-                    final header = grouped && (i == 0 || matches[i - 1].category != e.category);
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (header)
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              Space.xs,
-                              i == 0 ? Space.s : Space.xl,
-                              0,
-                              Space.s,
-                            ),
-                            child: Text(e.category.label, style: AppType.heading),
+          padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, navClearance),
+          sliver: searching
+              ? (matches.isEmpty
+                    ? SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: Space.xl),
+                          child: Text(
+                            'No exercise matches "${_search.text.trim()}". Try a shorter word, '
+                            'like "press" or "curl".',
+                            style: AppType.body,
                           ),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: Space.s),
-                          child: _ExerciseRow(exercise: e, onTap: () => _log(e)),
                         ),
-                      ],
-                    );
-                  },
+                      )
+                    : SliverList.builder(
+                        itemCount: matches.length,
+                        itemBuilder: (context, i) => Padding(
+                          padding: const EdgeInsets.only(bottom: Space.s),
+                          child: SoftCard(
+                            radius: Radii.inner,
+                            padding: EdgeInsets.zero,
+                            child: _ExerciseRow(
+                              exercise: matches[i],
+                              uses: _usage[matches[i].id],
+                              onTap: () => _log(matches[i]),
+                              onCamera: () => _camera(matches[i]),
+                            ),
+                          ),
+                        ),
+                      ))
+              : SliverList.list(
+                  children: [
+                    for (final c in GymCategory.values)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: Space.m),
+                        child: _ExerciseGroup(
+                          category: c,
+                          open: _open.contains(c),
+                          showAll: _showAll.contains(c),
+                          usage: _usage,
+                          onToggle: () => _toggle(c),
+                          onShowAll: () => setState(
+                            () => _showAll.contains(c) ? _showAll.remove(c) : _showAll.add(c),
+                          ),
+                          onLog: _log,
+                          onCamera: _camera,
+                        ),
+                      ),
+                  ],
                 ),
         ),
       ],
@@ -204,10 +323,55 @@ class _LogScreenState extends State<LogScreen> {
   }
 }
 
+/// "Just start moving": the camera works out the exercise and counts it.
+class _CameraCard extends StatelessWidget {
+  const _CameraCard({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SoftCard(
+      onTap: onTap,
+      color: Palette.slate,
+      radius: Radii.inner + 4,
+      padding: const EdgeInsets.fromLTRB(Space.m, Space.m, Space.l, Space.m),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: const BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
+            child: const Icon(Icons.videocam_rounded, color: Palette.onAccent),
+          ),
+          const SizedBox(width: Space.m),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Count with the camera',
+                  style: AppType.heading.copyWith(color: Palette.chalk),
+                ),
+                Text(
+                  'Just start moving: it works out the exercise, counts reps and checks form. '
+                  'Or tap the camera next to an exercise below.',
+                  style: AppType.small.copyWith(color: Palette.rule),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded, color: Palette.rule),
+        ],
+      ),
+    );
+  }
+}
+
 class _TodayCard extends StatelessWidget {
-  const _TodayCard({required this.entries, required this.onDelete});
+  const _TodayCard({required this.entries, required this.onDelete, required this.onEdit});
   final List<LogEntry> entries;
   final ValueChanged<LogEntry> onDelete;
+  final ValueChanged<LogEntry> onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -262,15 +426,7 @@ class _TodayCard extends StatelessWidget {
                   Expanded(
                     child: InkWell(
                       borderRadius: BorderRadius.circular(Radii.inner),
-                      onTap: () {
-                        final ex = gymExerciseById(e.exerciseId);
-                        if (ex == null) return;
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ExerciseDetailScreen(exercise: ex),
-                          ),
-                        );
-                      },
+                      onTap: () => onEdit(e),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -282,6 +438,12 @@ class _TodayCard extends StatelessWidget {
                         ],
                       ),
                     ),
+                  ),
+                  IconButton(
+                    onPressed: () => onEdit(e),
+                    tooltip: 'Edit',
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                    color: Palette.graphite,
                   ),
                   IconButton(
                     onPressed: () => onDelete(e),
@@ -345,55 +507,338 @@ class _SearchField extends StatelessWidget {
   }
 }
 
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({required this.label, required this.selected, required this.onTap});
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+IconData _categoryIcon(GymCategory c) => switch (c) {
+  GymCategory.chest => Icons.fitness_center_rounded,
+  GymCategory.back => Icons.rowing_rounded,
+  GymCategory.shoulders => Icons.accessibility_new_rounded,
+  GymCategory.arms => Icons.sports_gymnastics_rounded,
+  GymCategory.legs => Icons.directions_walk_rounded,
+  GymCategory.core => Icons.self_improvement_rounded,
+  GymCategory.cardio => Icons.directions_run_rounded,
+  GymCategory.fullBody => Icons.sports_martial_arts_rounded,
+};
+
+/// One muscle group, closed by default so the page stays short. Open, it
+/// lists what you do most, then the lifts most coaches prescribe, with the
+/// rest folded under "More".
+class _ExerciseGroup extends StatelessWidget {
+  const _ExerciseGroup({
+    required this.category,
+    required this.open,
+    required this.showAll,
+    required this.usage,
+    required this.onToggle,
+    required this.onShowAll,
+    required this.onLog,
+    required this.onCamera,
+  });
+
+  final GymCategory category;
+  final bool open;
+  final bool showAll;
+  final Map<String, int> usage;
+  final VoidCallback onToggle;
+  final VoidCallback onShowAll;
+  final ValueChanged<GymExercise> onLog;
+  final ValueChanged<GymExercise> onCamera;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: Space.s),
-      child: Semantics(
-        button: true,
-        selected: selected,
-        child: GestureDetector(
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: Motion.quick,
-            padding: const EdgeInsets.symmetric(horizontal: Space.l),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected ? Palette.slate : Palette.surface,
-              borderRadius: BorderRadius.circular(Radii.control),
-              border: Border.all(color: selected ? Palette.slate : Palette.rule),
-            ),
-            child: Text(
-              label,
-              style: AppType.small.copyWith(
-                color: selected ? Palette.surface : Palette.slate,
-                fontWeight: FontWeight.w600,
+    final all = [
+      for (final e in gymExercises)
+        if (e.category == category) e,
+    ];
+    final yours = [
+      for (final e in all)
+        if ((usage[e.id] ?? 0) > 0) e,
+    ]..sort((a, b) => usage[b.id]!.compareTo(usage[a.id]!));
+    final top = yours.take(3).toList();
+    final recommended = [
+      for (final id in recommendedIds[category] ?? const <String>[])
+        if (gymExerciseById(id) case final e? when !top.contains(e)) e,
+    ];
+    final rest = [
+      for (final e in all)
+        if (!top.contains(e) && !recommended.contains(e)) e,
+    ];
+
+    Widget label(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.xs),
+      child: Text(
+        text.toUpperCase(),
+        style: AppType.small.copyWith(
+          fontSize: 11,
+          letterSpacing: 0.8,
+          fontWeight: FontWeight.w700,
+          color: Palette.graphite,
+        ),
+      ),
+    );
+    Widget rows(List<GymExercise> list) => Column(
+      children: [
+        for (final e in list)
+          _ExerciseRow(
+            exercise: e,
+            uses: usage[e.id],
+            onTap: () => onLog(e),
+            onCamera: () => onCamera(e),
+          ),
+      ],
+    );
+
+    return SoftCard(
+      padding: EdgeInsets.zero,
+      radius: Radii.inner + 4,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            expanded: open,
+            child: InkWell(
+              onTap: onToggle,
+              borderRadius: BorderRadius.circular(Radii.inner + 4),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Space.m, Space.m, Space.l, Space.m),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: open ? Palette.accent : Palette.chalk,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        _categoryIcon(category),
+                        size: 20,
+                        color: open ? Palette.onAccent : Palette.slate,
+                      ),
+                    ),
+                    const SizedBox(width: Space.m),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(category.label, style: AppType.heading),
+                          Text(
+                            top.isEmpty
+                                ? '${all.length} exercises'
+                                : '${all.length} exercises. You do ${top.first.name.toLowerCase()} most',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.small.copyWith(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: Motion.quick,
+                      child: const Icon(Icons.expand_more_rounded, color: Palette.graphite),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: !open
+                ? const SizedBox(width: double.infinity)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(height: 1, color: Palette.rule),
+                      if (top.isNotEmpty) ...[label('Yours'), rows(top)],
+                      if (recommended.isNotEmpty) ...[label('Recommended'), rows(recommended)],
+                      if (rest.isNotEmpty) ...[
+                        if (showAll) ...[label('More'), rows(rest)],
+                        TextButton.icon(
+                          onPressed: onShowAll,
+                          icon: Icon(
+                            showAll ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                          ),
+                          label: Text(
+                            showAll
+                                ? 'Show fewer'
+                                : 'More ${category.label.toLowerCase()} '
+                                      'exercises (${rest.length})',
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: Space.s),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One exercise: tap to log it. Exercises the camera can count also get a
+/// camera button that starts a counted set.
+class _ExerciseRow extends StatelessWidget {
+  const _ExerciseRow({
+    required this.exercise,
+    required this.onTap,
+    required this.onCamera,
+    this.uses,
+  });
+  final GymExercise exercise;
+  final VoidCallback onTap;
+  final VoidCallback onCamera;
+  final int? uses;
+
+  @override
+  Widget build(BuildContext context) {
+    final muscles = exercise.primary.map((m) => m.label).join(', ');
+    final u = uses;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.m, Space.s),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(exercise.name, style: AppType.bodyStrong),
+                  Text(
+                    u == null
+                        ? '${exercise.equipment.label}. $muscles'
+                        : '${exercise.equipment.label}. Logged $u ${u == 1 ? 'time' : 'times'}',
+                    style: AppType.small.copyWith(fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            if (exercise.cameraTracked)
+              IconButton(
+                onPressed: onCamera,
+                tooltip: 'Count with the camera',
+                icon: const Icon(Icons.videocam_outlined, color: Palette.accent, size: 22),
+              ),
+            Container(
+              width: 36,
+              height: 36,
+              decoration: const BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
+              child: const Icon(Icons.add_rounded, color: Palette.slate, size: 20),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _ExerciseRow extends StatelessWidget {
-  const _ExerciseRow({required this.exercise, required this.onTap});
-  final GymExercise exercise;
-  final VoidCallback onTap;
+/// Saved routines: start one in a tap, edit it, or make a new one.
+class _RoutinesSection extends StatelessWidget {
+  const _RoutinesSection({
+    required this.routines,
+    required this.canSaveToday,
+    required this.onStart,
+    required this.onEdit,
+    required this.onNew,
+    required this.onPlan,
+    required this.onSaveToday,
+  });
+
+  final VoidCallback onPlan;
+  final List<Routine> routines;
+  final bool canSaveToday;
+  final ValueChanged<Routine> onStart;
+  final ValueChanged<Routine> onEdit;
+  final VoidCallback onNew;
+  final VoidCallback onSaveToday;
 
   @override
   Widget build(BuildContext context) {
-    final muscles = exercise.primary.map((m) => m.label).join(', ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Routines', style: AppType.heading)),
+            TextButton.icon(
+              onPressed: onNew,
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: const Text('New'),
+              style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
+            ),
+          ],
+        ),
+        const SizedBox(height: Space.xs),
+        if (routines.isEmpty)
+          SoftCard(
+            onTap: onNew,
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: const BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
+                  child: const Icon(Icons.playlist_add_rounded, color: Palette.slate),
+                ),
+                const SizedBox(width: Space.m),
+                Expanded(
+                  child: Text(
+                    'Save the workouts you repeat, like "Push day A", and log them in one '
+                    'tap, step by step.',
+                    style: AppType.body,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          for (final r in routines) ...[
+            _RoutineCard(routine: r, onStart: () => onStart(r), onEdit: () => onEdit(r)),
+            const SizedBox(height: Space.s),
+          ],
+        const SizedBox(height: Space.xs),
+        Wrap(
+          children: [
+            TextButton.icon(
+              onPressed: onPlan,
+              icon: const Icon(Icons.auto_awesome_rounded, size: 20),
+              label: const Text('Make a plan with AI'),
+            ),
+            if (canSaveToday)
+              TextButton.icon(
+                onPressed: onSaveToday,
+                icon: const Icon(Icons.bookmark_add_outlined, size: 20),
+                label: const Text('Save today as a routine'),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _RoutineCard extends StatelessWidget {
+  const _RoutineCard({required this.routine, required this.onStart, required this.onEdit});
+  final Routine routine;
+  final VoidCallback onStart;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = [for (final it in routine.items) gymExerciseById(it.exerciseId)?.name ?? '?'];
+    final preview = names.length <= 3
+        ? names.join(', ')
+        : '${names.take(3).join(', ')} and ${names.length - 3} more';
+    final focus = classifyDay([
+      for (final it in routine.items) ?gymExerciseById(it.exerciseId),
+    ]).label;
     return SoftCard(
-      onTap: onTap,
-      radius: Radii.inner,
+      onTap: onEdit,
+      radius: Radii.inner + 4,
       padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.m),
       child: Row(
         children: [
@@ -403,28 +848,35 @@ class _ExerciseRow extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Flexible(child: Text(exercise.name, style: AppType.bodyStrong)),
-                    if (exercise.cameraTracked) ...[
+                    Flexible(child: Text(routine.name, style: AppType.heading)),
+                    if (routine.source == 'ai') ...[
                       const SizedBox(width: Space.s),
-                      const Tooltip(
-                        message: 'The camera can count this one',
-                        child: Icon(Icons.videocam_outlined, size: 16, color: Palette.accent),
-                      ),
+                      const Icon(Icons.auto_awesome_rounded, size: 16, color: Palette.accent),
                     ],
                   ],
                 ),
                 Text(
-                  '${exercise.equipment.label}. $muscles',
+                  '${names.length} ${names.length == 1 ? 'exercise' : 'exercises'}. $focus',
+                  style: AppType.small.copyWith(fontSize: 12, color: Palette.slate),
+                ),
+                Text(
+                  preview,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: AppType.small.copyWith(fontSize: 12),
                 ),
               ],
             ),
           ),
-          Container(
-            width: 36,
-            height: 36,
-            decoration: const BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
-            child: const Icon(Icons.add_rounded, color: Palette.slate, size: 20),
+          const SizedBox(width: Space.s),
+          FilledButton.icon(
+            onPressed: routine.items.isEmpty ? null : onStart,
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: const Text('Start'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: Space.l),
+            ),
           ),
         ],
       ),

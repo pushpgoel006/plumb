@@ -50,7 +50,28 @@ enum Contact {
 
   /// Hanging: hands fixed on a bar.
   hang,
+
+  /// Lying on a bench (flat or incline): the hips rest at bench height and the
+  /// feet reach the floor.
+  bench,
+
+  /// Sitting on a seat or machine.
+  seated,
 }
+
+/// Where a barbell sits in a demo.
+enum Barbell {
+  none,
+
+  /// In the hands.
+  hands,
+
+  /// Across the upper back (back squat).
+  back,
+}
+
+/// Where a cable comes from in a demo.
+enum CableFrom { none, above, front }
 
 /// Which way the forearm folds when the elbow bends.
 enum ElbowBend {
@@ -149,6 +170,10 @@ abstract final class Mannequin {
   /// Height of the pull-up bar.
   static const barHeight = 2.3;
 
+  /// Hip height lying on a bench, and sitting on a seat.
+  static const benchHipHeight = 0.55;
+  static const seatHipHeight = 0.5;
+
   static Skeleton solve(MannequinPose pose, Contact contact) {
     switch (contact) {
       case Contact.feet:
@@ -157,6 +182,10 @@ abstract final class Mannequin {
         final s = _bodyFrame(pose, 0);
         final lift = barHeight - math.max(s[MJ.lWrist].y, s[MJ.rWrist].y);
         return _translate(s, Vec3(0, lift, 0));
+      case Contact.bench:
+        return _translate(_bodyFrame(pose, 0), const Vec3(0, benchHipHeight, 0));
+      case Contact.seated:
+        return _translate(_bodyFrame(pose, 0), const Vec3(0, seatHipHeight, 0));
       case Contact.handsAndFeet:
         // Tilt the body until hands and toes are level, then put both on the floor.
         double gap(double tilt) {
@@ -250,12 +279,28 @@ class DemoMotion {
     required this.target,
     this.contact = Contact.feet,
     this.dumbbells = false,
+    this.barbell = Barbell.none,
+    this.cable = CableFrom.none,
   });
 
   final MannequinPose start;
   final MannequinPose target;
   final Contact contact;
   final bool dumbbells;
+  final Barbell barbell;
+  final CableFrom cable;
+
+  /// The same movement with other props or support, e.g. a camera demo
+  /// redone with a barbell.
+  DemoMotion copyWith({Contact? contact, bool? dumbbells, Barbell? barbell, CableFrom? cable}) =>
+      DemoMotion(
+        start: start,
+        target: target,
+        contact: contact ?? this.contact,
+        dumbbells: dumbbells ?? this.dumbbells,
+        barbell: barbell ?? this.barbell,
+        cable: cable ?? this.cable,
+      );
 
   /// Timeline of one loop, as fractions: hold, move, hold, return, hold.
   static const _holdStart = 0.2, _move = 0.3, _holdTarget = 0.1;

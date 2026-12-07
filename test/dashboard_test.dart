@@ -88,6 +88,19 @@ void main() {
       );
     });
 
+    test('four or more upper-body regions make an upper body day', () {
+      expect(
+        classifyDay([
+          ex('overhead_press'),
+          ex('dumbbell_bench_press'),
+          ex('pull_up'),
+          ex('skull_crusher'),
+          ex('hammer_curl'),
+        ]).label,
+        'Upper body day',
+      );
+    });
+
     test('only cardio makes a cardio day', () {
       expect(classifyDay([ex('treadmill_run'), ex('rowing_machine')]).label, 'Cardio day');
     });

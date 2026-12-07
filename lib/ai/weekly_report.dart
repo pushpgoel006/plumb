@@ -1,0 +1,291 @@
+import 'dart:convert';
+
+import 'package:intl/intl.dart';
+
+import '../data/workout_store.dart';
+import '../gym/activity.dart';
+import '../gym/muscles.dart';
+import '../gym/recovery.dart';
+import '../gym/strength.dart';
+import '../gym/gym_catalog.dart';
+import 'coach_ai.dart';
+
+/// The numbers behind a weekly report, all worked out here so the model only
+/// has to put them into words.
+class WeekStats {
+  const WeekStats({
+    required this.weekStart,
+    required this.dayTypes,
+    required this.totalSets,
+    required this.previousTotalSets,
+    required this.setsByMuscle,
+    required this.exercises,
+    required this.records,
+    required this.missedRegions,
+    required this.cameraReps,
+    required this.averageForm,
+    required this.fatigueSets,
+  });
+
+  final DateTime weekStart;
+
+  /// One per training day, in order: "Chest and triceps day".
+  final List<String> dayTypes;
+  final int totalSets;
+  final int previousTotalSets;
+  final Map<MuscleGroup, double> setsByMuscle;
+
+  /// Distinct exercises done, most sets first.
+  final List<String> exercises;
+
+  /// "Bench press: heaviest set 80 kg"...
+  final List<String> records;
+  final List<BodyRegion> missedRegions;
+  final int cameraReps;
+  final int? averageForm;
+  final int fatigueSets;
+
+  int get days => dayTypes.length;
+  bool get isEmpty => days == 0;
+
+  DateTime get weekEnd => DateTime(weekStart.year, weekStart.month, weekStart.day + 7);
+
+  /// "30 November to 6 December".
+  String get rangeText {
+    final last = DateTime(weekStart.year, weekStart.month, weekStart.day + 6);
+    return weekStart.month == last.month
+        ? '${weekStart.day} to ${DateFormat('d MMMM').format(last)}'
+        : '${DateFormat('d MMMM').format(weekStart)} to ${DateFormat('d MMMM').format(last)}';
+  }
+
+  /// Muscles under 10 sets that did get some work, lowest first.
+  List<MuscleGroup> get lowVolume {
+    final low = [
+      for (final m in MuscleGroup.values)
+        if ((setsByMuscle[m] ?? 0) > 0 && setsByMuscle[m]! < weeklySetTarget.low) m,
+    ]..sort((a, b) => setsByMuscle[a]!.compareTo(setsByMuscle[b]!));
+    return low;
+  }
+
+  static WeekStats compute({
+    required List<TrainingEvent> events,
+    required List<LogEntry> entries,
+    required List<SavedSet> cameraSets,
+    required DateTime weekStart,
+  }) {
+    final end = DateTime(weekStart.year, weekStart.month, weekStart.day + 7);
+    final prevStart = DateTime(weekStart.year, weekStart.month, weekStart.day - 7);
+    bool inWeek(DateTime t) => !t.isBefore(weekStart) && t.isBefore(end);
+
+    final weekEntries = [
+      for (final e in entries)
+        if (inWeek(e.loggedAt)) e,
+    ];
+    final weekCamera = [
+      for (final s in cameraSets)
+        if (inWeek(s.startedAt)) s,
+    ];
+    final activity = buildActivity(cameraSets: weekCamera, logEntries: weekEntries);
+    final days = activity.keys.toList()..sort();
+
+    final weekEvents = [
+      for (final e in events)
+        if (inWeek(e.at)) e,
+    ];
+    final prevEvents = [
+      for (final e in events)
+        if (!e.at.isBefore(prevStart) && e.at.isBefore(weekStart)) e,
+    ];
+    final setsPerExercise = <String, int>{};
+    for (final e in weekEvents) {
+      setsPerExercise[e.exercise.name] = (setsPerExercise[e.exercise.name] ?? 0) + e.sets;
+    }
+    final exercises = setsPerExercise.keys.toList()
+      ..sort((a, b) => setsPerExercise[b]!.compareTo(setsPerExercise[a]!));
+
+    // Records set this week, against everything logged before.
+    final records = <String>[];
+    final byExercise = <String, List<LogEntry>>{};
+    for (final e in entries) {
+      if (e.loggedAt.isBefore(end)) byExercise.putIfAbsent(e.exerciseId, () => []).add(e);
+    }
+    // One record per exercise: the most telling kind it beat this week
+    // (heaviest weight, then estimated 1RM, then reps, then volume).
+    for (final MapEntry(key: id, value: list) in byExercise.entries) {
+      final sessions = sessionsFrom(list);
+      PersonalRecord? best;
+      for (var i = 1; i < sessions.length; i++) {
+        if (!inWeek(sessions[i].day)) continue;
+        for (final r in newRecords(sessions.sublist(0, i), sessions[i])) {
+          if (best == null || r.kind.index <= best.kind.index) best = r;
+        }
+      }
+      if (best != null) {
+        final label = best.kind.label;
+        records.add(
+          '${gymExerciseById(id)?.name ?? id}: '
+          '${label[0].toLowerCase()}${label.substring(1)}, ${best.text}',
+        );
+      }
+    }
+
+    final sets = weeklySets(events, weekStart);
+    final period = PeriodSummary.of(activity, ActivityRange.week, weekStart);
+    final scored = [for (final s in weekCamera) ?s.formScore];
+
+    return WeekStats(
+      weekStart: weekStart,
+      dayTypes: [for (final d in days) activity[d]!.focus.label],
+      totalSets: weekEvents.fold(0, (t, e) => t + e.sets),
+      previousTotalSets: prevEvents.fold(0, (t, e) => t + e.sets),
+      setsByMuscle: sets,
+      exercises: exercises,
+      records: records,
+      missedRegions: days.isEmpty ? const [] : period.regionsMissed,
+      cameraReps: weekCamera.fold(0, (t, s) => t + s.fullReps),
+      averageForm: scored.isEmpty ? null : (scored.reduce((a, b) => a + b) / scored.length).round(),
+      fatigueSets: weekCamera.where((s) => s.fatigueWarned).length,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'week': rangeText,
+    'training_days': days,
+    'day_types_in_order': dayTypes,
+    'total_sets': totalSets,
+    'total_sets_previous_week': previousTotalSets,
+    'sets_change_vs_previous_week': previousTotalSets == 0
+        ? null
+        : '${totalSets >= previousTotalSets ? '+' : ''}${totalSets - previousTotalSets}',
+    'sets_per_muscle': {
+      for (final e in setsByMuscle.entries) e.key.label: (e.value * 10).round() / 10,
+    },
+    'trained_but_fewer_than_10_sets': [for (final m in lowVolume) m.label],
+    'body_parts_not_trained': [for (final r in missedRegions) r.word],
+    'exercises': exercises,
+    'personal_records': records,
+    'camera_reps': cameraReps,
+    'camera_average_form_score': averageForm,
+    'camera_sets_with_fatigue_warning': fatigueSets,
+  };
+
+  /// Up to three muscles to work on next week: untrained ones first, then the
+  /// most lightly trained. Each with the reason, in words.
+  List<String> get focusNextWeek {
+    const minor = {MuscleGroup.forearms, MuscleGroup.obliques};
+    final untrained = [
+      for (final m in MuscleGroup.values)
+        if (!minor.contains(m) && (setsByMuscle[m] ?? 0) == 0)
+          '${m.label.toLowerCase()} (not trained this week)',
+    ];
+    final light = [
+      for (final m in lowVolume)
+        if (!minor.contains(m)) '${m.label.toLowerCase()} (needs more sets)',
+    ];
+    return [...untrained, ...light].take(3).toList();
+  }
+
+  /// The few facts the model writes the report from. Small local models mix
+  /// numbers up when given more, so this is only what the report should say.
+  Map<String, Object?> promptFacts() => {
+    'days_trained': days,
+    'day_types': dayTypes,
+    'total_sets': totalSets,
+    if (previousTotalSets > 0)
+      'change_from_last_week':
+          '${totalSets >= previousTotalSets ? '+' : ''}${totalSets - previousTotalSets} sets',
+    if (records.isNotEmpty) 'records': records.take(3).toList(),
+    'camera_form_score': ?averageForm,
+    'focus_next_week': focusNextWeek,
+  };
+
+  /// A plain report, used when the coach on the PC can't be reached.
+  String plainSummary() {
+    if (isEmpty) return 'No training logged this week.';
+    final b = StringBuffer(
+      'You trained $days ${days == 1 ? 'day' : 'days'} (${dayTypes.join(', ')}) '
+      'for $totalSets sets',
+    );
+    if (previousTotalSets > 0) {
+      final diff = totalSets - previousTotalSets;
+      b.write(
+        diff == 0
+            ? ', the same as the week before.'
+            : ', ${diff.abs()} ${diff > 0 ? 'more' : 'fewer'} than the week before.',
+      );
+    } else {
+      b.write('.');
+    }
+    if (records.isNotEmpty) {
+      b.write(' New records: ${records.take(3).join('; ')}.');
+    }
+    if (missedRegions.isNotEmpty) {
+      b.write(' Not trained: ${missedRegions.map((r) => r.word).join(', ')}.');
+    } else if (lowVolume.isNotEmpty) {
+      b.write(
+        ' Lowest volume: ${lowVolume.take(2).map((m) => m.label.toLowerCase()).join(' and ')}.',
+      );
+    }
+    if (averageForm != null) b.write(' Camera form average: $averageForm.');
+    return b.toString();
+  }
+}
+
+/// A stored weekly report.
+class WeeklyReport {
+  const WeeklyReport({
+    required this.weekStart,
+    required this.stats,
+    required this.text,
+    required this.byCoach,
+  });
+
+  final DateTime weekStart;
+  final Map<String, Object?> stats;
+  final String text;
+
+  /// False when the plain fallback was used.
+  final bool byCoach;
+}
+
+/// Writes the report for a week with the local model, or a plain one when it
+/// can't be reached.
+Future<WeeklyReport> writeWeeklyReport(WeekStats stats, {CoachAi? ai}) async {
+  final coach = ai ?? CoachAi();
+  if (stats.isEmpty) {
+    return WeeklyReport(
+      weekStart: stats.weekStart,
+      stats: stats.toJson(),
+      text: stats.plainSummary(),
+      byCoach: false,
+    );
+  }
+  try {
+    final text = await coach.complete(
+      system:
+          'You are the coach in Plumb, a workout app. Write the weekly report from the '
+          'FACTS. Speak to the user as "you"; never say "I" or "we". Use only the FACTS: no other '
+          'numbers, exercises or muscles. Write exactly three short paragraphs of one or two '
+          'sentences each, about 80 words in total, friendly and plain, no headings or lists: '
+          '1) the week: days trained, total sets and the change from last week if given; '
+          '2) what went well: the records, and the camera form score only if it is in the '
+          'FACTS; 3) next week: suggest training the muscles in focus_next_week more, using '
+          'the note in brackets. Do not suggest numbers of sets.',
+      prompt: 'FACTS:\n${const JsonEncoder.withIndent(' ').convert(stats.promptFacts())}',
+      temperature: 0.1,
+    );
+    return WeeklyReport(
+      weekStart: stats.weekStart,
+      stats: stats.toJson(),
+      text: text,
+      byCoach: true,
+    );
+  } on CoachUnavailable {
+    return WeeklyReport(
+      weekStart: stats.weekStart,
+      stats: stats.toJson(),
+      text: stats.plainSummary(),
+      byCoach: false,
+    );
+  }
+}

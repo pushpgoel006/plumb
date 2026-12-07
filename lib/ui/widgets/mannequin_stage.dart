@@ -74,11 +74,66 @@ class MannequinStage extends StatelessWidget {
           highlight: highlight,
           dumbbells: motion.dumbbells,
           bar: motion.contact == Contact.hang,
+          motion: motion,
         ),
         size: Size.infinite,
       ),
     );
   }
+}
+
+/// Torso direction (pelvis to neck) and the direction the chest faces.
+(Vec3, Vec3) _torsoAxes(Skeleton s) {
+  final t = (s[MJ.neck] - s[MJ.pelvis]).normalized;
+  return (t, Vec3(0, -t.z, t.y));
+}
+
+/// Line segments of the equipment for [motion] around skeleton [s]: bench,
+/// seat, barbell, plates and cable. Each is (from, to, radius, kind).
+List<(Vec3, Vec3, double, int)> propSegments(DemoMotion motion, Skeleton s) {
+  const pad = 0, metal = 1, plate = 2, wire = 3;
+  final out = <(Vec3, Vec3, double, int)>[];
+  final (t, f) = _torsoAxes(s);
+  final pelvis = s[MJ.pelvis], neck = s[MJ.neck];
+  final hands = (s[MJ.lWrist] + s[MJ.rWrist]) * 0.5;
+
+  if (motion.contact == Contact.bench) {
+    final a = pelvis - t * 0.15 - f * 0.14, b = neck + t * 0.08 - f * 0.14;
+    out.add((a, b, 0.07, pad));
+    for (final end in [a, b]) {
+      out.add((Vec3(end.x, end.y - 0.07, end.z), Vec3(end.x, 0, end.z), 0.025, metal));
+    }
+  }
+  if (motion.contact == Contact.seated) {
+    final y = pelvis.y - 0.12;
+    final a = Vec3(pelvis.x, y, pelvis.z - 0.12), b = Vec3(pelvis.x, y, pelvis.z + 0.28);
+    out.add((a, b, 0.07, pad));
+    out.add((
+      Vec3(pelvis.x, y - 0.07, pelvis.z + 0.08),
+      Vec3(pelvis.x, 0, pelvis.z + 0.08),
+      0.03,
+      metal,
+    ));
+  }
+  if (motion.barbell != Barbell.none) {
+    final c = motion.barbell == Barbell.hands ? hands : neck - t * 0.04 - f * 0.09;
+    out.add((c - Vec3.left * 0.85, c + Vec3.left * 0.85, 0.016, metal));
+    for (final sign in [-1.0, 1.0]) {
+      out.add((c + Vec3.left * (sign * 0.6), c + Vec3.left * (sign * 0.68), 0.2, plate));
+    }
+  }
+  switch (motion.cable) {
+    case CableFrom.above:
+      out.add((hands, Vec3(hands.x, Mannequin.barHeight, hands.z), 0.008, wire));
+      out.add((hands - Vec3.left * 0.2, hands + Vec3.left * 0.2, 0.016, metal));
+    case CableFrom.front:
+      final anchor = Vec3(hands.x, 0.35, s[MJ.lToe].z + 0.35);
+      out.add((hands, anchor, 0.008, wire));
+      out.add((hands - Vec3.left * 0.12, hands + Vec3.left * 0.12, 0.016, metal));
+    case CableFrom.none:
+      break;
+  }
+  return out;
 }
 
 class _Item {
@@ -95,7 +150,10 @@ class _MannequinPainter extends CustomPainter {
     required this.highlight,
     required this.dumbbells,
     required this.bar,
+    required this.motion,
   });
+
+  final DemoMotion motion;
 
   final Skeleton skeleton;
   final List<Skeleton> framing;
@@ -133,7 +191,10 @@ class _MannequinPainter extends CustomPainter {
     var minY = 0.0, maxY = -double.infinity;
     var minZ = double.infinity, maxZ = -double.infinity;
     for (final s in framing) {
-      for (final p in s.points.values) {
+      for (final p in [
+        ...s.points.values,
+        for (final seg in propSegments(motion, s)) ...[seg.$1, seg.$2],
+      ]) {
         minX = math.min(minX, p.x);
         maxX = math.max(maxX, p.x);
         maxY = math.max(maxY, p.y);
@@ -258,6 +319,16 @@ class _MannequinPainter extends CustomPainter {
         Palette.rule,
         _far,
       );
+    }
+
+    const kinds = [
+      (Color(0xFF3B474D), Color(0xFF283136)), // bench and seat pads
+      (Palette.rule, _far), // bar and frame
+      (Palette.graphite, Color(0xFF3B474D)), // plates
+      (Palette.rule, _far), // cable
+    ];
+    for (final (a, b, r, kind) in propSegments(motion, skeleton)) {
+      capsule(a, b, r, kinds[kind].$1, kinds[kind].$2);
     }
 
     items.sort((a, b) => a.depth.compareTo(b.depth));

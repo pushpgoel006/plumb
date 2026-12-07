@@ -86,17 +86,40 @@ class CoachAi {
   }
 
   /// A chat reply, given the conversation so far (oldest first, ending with the user).
-  Future<String> reply(TrainingSnapshot snapshot, List<ChatTurn> history) async {
+  Future<String> reply(TrainingSnapshot snapshot, List<ChatTurn> history) => _chat([
+    {'role': 'system', 'content': _system(snapshot)},
+    for (final t in history) {'role': t.fromUser ? 'user' : 'assistant', 'content': t.text},
+  ]);
+
+  /// A one-off answer to [prompt] under [system] instructions. With [json],
+  /// the model is constrained to reply with a JSON object.
+  Future<String> complete({
+    required String system,
+    required String prompt,
+    bool json = false,
+    double temperature = 0.3,
+  }) => _chat(
+    [
+      {'role': 'system', 'content': system},
+      {'role': 'user', 'content': prompt},
+    ],
+    json: json,
+    temperature: temperature,
+  );
+
+  Future<String> _chat(
+    List<Map<String, String>> messages, {
+    bool json = false,
+    double temperature = 0.2,
+  }) async {
     final body = {
       'model': coachModel,
       'stream': false,
       'keep_alive': '10m',
+      'format': ?(json ? 'json' : null),
       // Room for the training data plus a conversation.
-      'options': {'temperature': 0.2, 'num_ctx': 8192},
-      'messages': [
-        {'role': 'system', 'content': _system(snapshot)},
-        for (final t in history) {'role': t.fromUser ? 'user' : 'assistant', 'content': t.text},
-      ],
+      'options': {'temperature': temperature, 'num_ctx': 8192},
+      'messages': messages,
     };
     final http.Response r;
     try {
@@ -123,8 +146,8 @@ class CoachAi {
     if (r.statusCode != 200) {
       throw CoachUnavailable('The coach failed to answer (error ${r.statusCode}).');
     }
-    final json = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-    final content = ((json['message'] as Map?)?['content'] as String?)?.trim() ?? '';
+    final decoded = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    final content = ((decoded['message'] as Map?)?['content'] as String?)?.trim() ?? '';
     if (content.isEmpty) throw const CoachUnavailable('The coach sent an empty answer.');
     return content;
   }

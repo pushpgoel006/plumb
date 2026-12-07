@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../app.dart';
+import '../../data/units.dart';
 import '../../data/workout_store.dart';
 import '../../engine/exercises.dart' as camera;
 import '../../gym/gym_catalog.dart';
@@ -27,8 +28,6 @@ enum _Metric {
     _Metric.volume => s.volume > 0 ? s.volume : null,
   };
 }
-
-String _kg(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
 /// One exercise's strength story: the overload trend, a progression chart,
 /// personal records and every session.
@@ -67,7 +66,11 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
             children: [
               Text(ex.name, style: AppType.display),
               const SizedBox(height: Space.xs),
-              Text('${ex.equipment.label}. ${ex.musclesText}', style: AppType.small),
+              Text(
+                '${ex.equipment.label}. ${ex.musclesText}'
+                '${ex.perHand && !ex.oneSided ? ' Weights are per hand.' : ''}',
+                style: AppType.small,
+              ),
               const SizedBox(height: Space.xl),
               if (sessions == null)
                 const SizedBox(height: 300)
@@ -189,7 +192,7 @@ class _BestsCard extends StatelessWidget {
         children: [
           stat(
             'Best est. 1RM',
-            e1.isEmpty ? '–' : '${_kg(e1.reduce(math.max).roundToDouble())} kg',
+            e1.isEmpty ? '–' : formatWeight(e1.reduce(math.max).roundToDouble()),
           ),
           divider(),
           stat('Heaviest set', heaviest?.text ?? '–'),
@@ -314,7 +317,7 @@ class _ChartCard extends StatelessWidget {
           else ...[
             Semantics(
               label:
-                  '${metric.label} by session: ${points.map((p) => '${fmt.format(p.$1)} ${_kg(p.$2.roundToDouble())} kg').join(', ')}',
+                  '${metric.label} by session: ${points.map((p) => '${fmt.format(p.$1)} ${formatWeight(p.$2.roundToDouble())}').join(', ')}',
               excludeSemantics: true,
               child: SizedBox(
                 height: 180,
@@ -423,7 +426,7 @@ class _LinePainter extends CustomPainter {
     // Latest value above the last point.
     final tp = TextPainter(
       text: TextSpan(
-        text: '${_kg(values.last.roundToDouble())} kg',
+        text: formatWeight(values.last.roundToDouble()),
         style: AppType.small.copyWith(color: Palette.slate, fontWeight: FontWeight.w700),
       ),
       textDirection: TextDirection.ltr,
@@ -510,7 +513,7 @@ class _SessionCard extends StatelessWidget {
               ),
               if (e1 != null)
                 Text(
-                  'Est. 1RM ${_kg(e1.roundToDouble())} kg',
+                  'Est. 1RM ${formatWeight(e1.roundToDouble())}',
                   style: AppType.small.copyWith(fontSize: 12),
                 ),
             ],

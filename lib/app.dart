@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 
+import 'data/units.dart';
 import 'data/workout_store.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
 import 'ui/screens/coach_chat_screen.dart';
 import 'ui/screens/log_screen.dart';
 import 'ui/screens/progress_screen.dart';
-import 'ui/screens/train_screen.dart';
+import 'ui/screens/today_screen.dart';
 
 /// Makes the workout store available to every screen.
 class AppScope extends InheritedWidget {
@@ -39,7 +41,7 @@ class PlumbApp extends StatelessWidget {
 /// navigation bar and the Ask coach button never cover content.
 const navClearance = 176.0;
 
-/// Train and Progress as side-by-side pages: swipe between them, or tap the
+/// Today, Progress and Workout as side-by-side pages: swipe between them, or tap the
 /// navigation bar, whose white pill slides along with the page.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -54,10 +56,40 @@ class _HomeShellState extends State<HomeShell> {
   /// Bumped whenever a set is saved, so both pages reload their numbers.
   int _revision = 0;
 
+  /// Bumped when the weight unit changes, so every page redraws its numbers.
+  int _unitRevision = 0;
+
   void _changed() => setState(() => _revision++);
+
+  /// The coach button slides away while you scroll down a page, so it never
+  /// sits on top of what you're reading, and comes back when you scroll up.
+  bool _coachVisible = true;
+
+  bool _onScroll(UserScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    final show = switch (n.direction) {
+      ScrollDirection.reverse => n.metrics.pixels <= 0,
+      ScrollDirection.forward => true,
+      ScrollDirection.idle => _coachVisible,
+    };
+    if (show != _coachVisible) setState(() => _coachVisible = show);
+    return false;
+  }
+
+  void _unitChanged() => setState(() {
+    _revision++;
+    _unitRevision++;
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    weightUnit.addListener(_unitChanged);
+  }
 
   @override
   void dispose() {
+    weightUnit.removeListener(_unitChanged);
     _pages.dispose();
     super.dispose();
   }
@@ -83,22 +115,46 @@ class _HomeShellState extends State<HomeShell> {
         bottom: false,
         child: Stack(
           children: [
-            PageView(
-              controller: _pages,
-              children: [
-                TrainScreen(key: ValueKey('train$_revision'), onSetSaved: _changed),
-                ProgressScreen(key: ValueKey('progress$_revision'), onSetSaved: _changed),
-                // The log keeps its search and scroll position when other pages refresh.
-                LogScreen(key: const ValueKey('log'), onLogged: _changed),
-              ],
+            NotificationListener<UserScrollNotification>(
+              onNotification: _onScroll,
+              child: PageView(
+                controller: _pages,
+                children: [
+                  TodayScreen(
+                    key: ValueKey('today$_unitRevision'),
+                    revision: _revision,
+                    onSetSaved: _changed,
+                  ),
+                  ProgressScreen(
+                    key: ValueKey('progress$_unitRevision'),
+                    revision: _revision,
+                    onSetSaved: _changed,
+                  ),
+                  // The workout page keeps its search and scroll position when
+                  // other pages refresh; only a unit change rebuilds it.
+                  LogScreen(key: ValueKey('workout$_unitRevision'), onLogged: _changed),
+                ],
+              ),
             ),
             Positioned(
               right: Space.gutter,
               bottom: 68 + Space.m + Space.l + MediaQuery.paddingOf(context).bottom,
-              child: AskCoachButton(
-                onPressed: () => Navigator.of(
-                  context,
-                ).push(MaterialPageRoute<void>(builder: (_) => const CoachChatScreen())),
+              child: AnimatedSlide(
+                offset: _coachVisible ? Offset.zero : const Offset(0, 0.4),
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: AnimatedOpacity(
+                  opacity: _coachVisible ? 1 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: IgnorePointer(
+                    ignoring: !_coachVisible,
+                    child: AskCoachButton(
+                      onPressed: () => Navigator.of(
+                        context,
+                      ).push(MaterialPageRoute<void>(builder: (_) => const CoachChatScreen())),
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -110,9 +166,9 @@ class _HomeShellState extends State<HomeShell> {
           controller: _pages,
           onSelect: _goTo,
           items: const [
-            PillNavItem(icon: Icons.fitness_center_rounded, label: 'Train'),
+            PillNavItem(icon: Icons.wb_sunny_outlined, label: 'Today'),
             PillNavItem(icon: Icons.insights_rounded, label: 'Progress'),
-            PillNavItem(icon: Icons.edit_note_rounded, label: 'Log'),
+            PillNavItem(icon: Icons.edit_note_rounded, label: 'Workout'),
           ],
         ),
       ),

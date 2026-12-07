@@ -81,7 +81,9 @@ class _PlacementPainter extends CustomPainter {
 
     final Offset target;
     switch (contact) {
-      case Contact.feet:
+      // Camera exercises are standing, hanging or in a plank; bench and seated
+      // only appear in gym lift demos, which have no camera setup.
+      case Contact.feet || Contact.bench || Contact.seated:
         target = _squatter(canvas, body, Offset(w * 0.68, floorY), u);
       case Contact.hang:
         target = _hanger(canvas, body, Offset(w * 0.7, floorY), u);

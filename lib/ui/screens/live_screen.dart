@@ -9,6 +9,8 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../app.dart';
 import '../../data/workout_store.dart';
 import '../../engine/exercise.dart';
+import '../../engine/exercises.dart';
+import '../../engine/fatigue.dart';
 import '../../engine/pose.dart';
 import '../../engine/rep_counter.dart';
 import '../../theme/app_theme.dart';
@@ -17,19 +19,39 @@ import '../../vision/pose_camera_view.dart';
 import '../widgets/angle_dial.dart';
 import 'summary_screen.dart';
 
-/// The set itself: camera, skeleton, rep count, angle dial, spoken cues.
-class LiveScreen extends StatefulWidget {
-  const LiveScreen({super.key, required this.spec});
+/// What a camera set counted, handed back to a routine.
+class CameraSetResult {
+  const CameraSetResult({required this.setId, required this.exerciseId, required this.fullReps});
+  final int setId;
+  final String exerciseId;
+  final int fullReps;
+}
 
-  final ExerciseSpec spec;
+/// The set itself: camera, skeleton, rep count, angle dial, spoken cues.
+///
+/// Without a [spec] the screen starts in auto-detect mode: the user just
+/// starts moving and the exercise is worked out from the first reps.
+class LiveScreen extends StatefulWidget {
+  const LiveScreen({super.key, this.spec, this.forRoutine = false});
+
+  final ExerciseSpec? spec;
+
+  /// Counting a set inside a routine: the set is saved, then the screen
+  /// closes with a [CameraSetResult] so the routine can log it, instead of
+  /// logging it here and showing the summary.
+  final bool forRoutine;
 
   @override
   State<LiveScreen> createState() => _LiveScreenState();
 }
 
 class _LiveScreenState extends State<LiveScreen> {
-  late final RepCounter _counter = RepCounter(widget.spec);
-  late final Set<Joint> _highlight = _highlightJoints(widget.spec);
+  late RepCounter? _counter = widget.spec == null ? null : RepCounter(widget.spec!);
+  late final ExerciseDetector? _detector = widget.spec == null ? ExerciseDetector(exercises) : null;
+  late FatigueMonitor? _fatigue = widget.spec == null ? null : FatigueMonitor(widget.spec!);
+  late Set<Joint> _highlight = widget.spec == null ? const {} : _highlightJoints(widget.spec!);
+
+  ExerciseSpec? get _spec => _counter?.spec;
   final _tts = FlutterTts();
   final _startedAt = DateTime.now();
   final _clock = Stopwatch()..start();
@@ -76,14 +98,24 @@ class _LiveScreenState extends State<LiveScreen> {
       });
       return;
     }
-    final update = _counter.update(frame);
+    final counter = _counter;
+    if (counter == null) {
+      _detect(frame);
+      return;
+    }
+    final update = counter.update(frame);
     final done = update.completed;
     if (done != null) {
       HapticFeedback.selectionClick();
-      _tts.speak(done.full ? '${_counter.fullReps}' : 'short');
+      _tts.speak(done.full ? '${counter.fullReps}' : 'short');
+      final warning = _fatigue?.add(done);
+      if (warning != null) {
+        HapticFeedback.heavyImpact();
+        _showCue(warning);
+      }
     }
     final cue = update.cue;
-    if (cue != null) _showCue(cue);
+    if (cue != null) _showCue(cue.cue);
     setState(() {
       _bodyFound = true;
       _visible = update.visible;
@@ -91,43 +123,83 @@ class _LiveScreenState extends State<LiveScreen> {
     });
   }
 
-  void _showCue(Fault fault) {
-    _tts.speak(fault.cue);
+  /// Auto-detect mode: every exercise's counter watches until one wins.
+  void _detect(PoseFrame frame) {
+    final found = _detector!.update(frame);
+    if (found == null) {
+      setState(() {
+        _bodyFound = true;
+        _visible = true;
+        _angle = null;
+      });
+      return;
+    }
+    final fatigue = FatigueMonitor(found.spec);
+    for (final r in found.reps) {
+      fatigue.add(r);
+    }
+    HapticFeedback.mediumImpact();
+    _tts.speak('${found.spec.plural}. ${found.fullReps}');
+    setState(() {
+      _counter = found;
+      _fatigue = fatigue;
+      _highlight = _highlightJoints(found.spec);
+      _bodyFound = true;
+    });
+  }
+
+  void _showCue(String text) {
+    _tts.speak(text);
     _cueTimer?.cancel();
     _cueTimer = Timer(Motion.cueHold, () {
       if (mounted) setState(() => _cue = null);
     });
-    setState(() => _cue = fault.cue);
+    setState(() => _cue = text);
   }
 
   String? get _status {
     if (_cue != null) return _cue;
     if (!_bodyFound) return 'Step back until your whole body is in view';
+    final counter = _counter;
+    if (counter == null) {
+      final guess = _detector!.leading;
+      return guess == null
+          ? 'Start your exercise. The app will work out which one.'
+          : 'Looks like ${guess.plural.toLowerCase()}. Keep going.';
+    }
     if (!_visible) return 'Turn so the camera sees your side clearly';
-    if (_counter.phase == RepPhase.waiting) return widget.spec.positionCue;
+    if (counter.phase == RepPhase.waiting) return counter.spec.positionCue;
     return null;
   }
 
   Future<void> _finish() async {
     if (_saving) return;
     setState(() => _saving = true);
-    final reps = List<RepRecord>.of(_counter.reps);
+    final spec = _spec;
+    final reps = List<RepRecord>.of(_counter?.reps ?? const []);
     final store = AppScope.storeOf(context);
     final navigator = Navigator.of(context);
-    if (reps.isEmpty) {
+    if (spec == null || reps.isEmpty) {
       navigator.pop();
       return;
     }
     final set = SavedSet.fromReps(
-      exerciseId: widget.spec.id,
+      exerciseId: spec.id,
       startedAt: _startedAt,
       duration: _clock.elapsed,
       reps: reps,
+      fatigueWarned: _fatigue?.warned ?? false,
     );
-    await store.saveSet(set, reps);
+    final setId = await store.saveSet(set, reps);
+    if (widget.forRoutine) {
+      navigator.pop(CameraSetResult(setId: setId, exerciseId: spec.id, fullReps: set.fullReps));
+      return;
+    }
+    // Into the gym log, as a set of reps on that exercise.
+    await store.logCameraSet(setId, spec.id, _startedAt, LogSet(reps: set.fullReps));
     navigator.pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => SummaryScreen(spec: widget.spec, set: set, reps: reps),
+        builder: (_) => SummaryScreen(spec: spec, set: set, reps: reps),
       ),
     );
   }
@@ -151,7 +223,7 @@ class _LiveScreenState extends State<LiveScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _TopBar(
-                          title: widget.spec.name,
+                          title: _spec?.name ?? 'Finding your exercise',
                           onClose: () => Navigator.of(context).pop(),
                           onFlip: () => setState(() => _front = !_front),
                         ),
@@ -172,9 +244,9 @@ class _LiveScreenState extends State<LiveScreen> {
               ),
             ),
             _ControlPanel(
-              spec: widget.spec,
-              full: _counter.fullReps,
-              short: _counter.shortReps,
+              spec: _spec,
+              full: _counter?.fullReps ?? 0,
+              short: _counter?.shortReps ?? 0,
               angle: _angle,
               saving: _saving,
               onFinish: _finish,
@@ -263,7 +335,8 @@ class _ControlPanel extends StatelessWidget {
     required this.onFinish,
   });
 
-  final ExerciseSpec spec;
+  /// Null while auto-detect is still working out the exercise.
+  final ExerciseSpec? spec;
   final int full;
   final int short;
   final double? angle;
@@ -301,12 +374,25 @@ class _ControlPanel extends StatelessWidget {
                       ),
                     ),
                   ),
-                  AngleDial(
-                    angle: angle,
-                    start: spec.startAngle,
-                    target: spec.targetAngle,
-                    label: spec.angleLabel,
-                  ),
+                  if (spec case final spec?)
+                    AngleDial(
+                      angle: angle,
+                      start: spec.startAngle,
+                      target: spec.targetAngle,
+                      label: spec.angleLabel,
+                    )
+                  else
+                    const SizedBox(
+                      width: 96,
+                      height: 96,
+                      child: Center(
+                        child: SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: CircularProgressIndicator(color: Palette.accent, strokeWidth: 3),
+                        ),
+                      ),
+                    ),
                 ],
               ),
               const SizedBox(height: Space.l),

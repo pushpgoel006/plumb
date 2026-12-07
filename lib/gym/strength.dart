@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import '../data/units.dart';
 import '../data/workout_store.dart';
 import 'activity.dart' show dayOf;
+import 'gym_catalog.dart';
 
 /// Estimated one-rep max (Epley): weight × (1 + reps / 30). A single rep is
 /// its own max. Null unless both weight and reps were logged.
@@ -14,10 +16,13 @@ double? estimatedOneRepMax(LogSet s) {
 
 /// Everything logged for one exercise on one calendar day.
 class StrengthSession {
-  StrengthSession(this.day, this.sets);
+  StrengthSession(this.day, this.sets, {this.hands = 1});
 
   final DateTime day;
   final List<LogSet> sets;
+
+  /// 2 for dumbbell work logged per hand, so volume counts both dumbbells.
+  final int hands;
 
   Iterable<LogSet> get _weighted => sets.where((s) => s.weightKg != null);
 
@@ -43,8 +48,8 @@ class StrengthSession {
     return best;
   }
 
-  /// Weight × reps summed over sets that have both.
-  double get volume => sets.fold(0.0, (t, s) => t + ((s.weightKg ?? 0) * (s.reps ?? 0)));
+  /// Weight × reps summed over sets that have both (both hands for dumbbells).
+  double get volume => hands * sets.fold(0.0, (t, s) => t + ((s.weightKg ?? 0) * (s.reps ?? 0)));
 
   int get totalReps => sets.fold(0, (t, s) => t + (s.reps ?? 0));
 
@@ -58,7 +63,9 @@ List<StrengthSession> sessionsFrom(Iterable<LogEntry> entries) {
     byDay.putIfAbsent(dayOf(e.loggedAt), () => []).addAll(e.sets);
   }
   final days = byDay.keys.toList()..sort();
-  return [for (final d in days) StrengthSession(d, byDay[d]!)];
+  final ex = entries.isEmpty ? null : gymExerciseById(entries.first.exerciseId);
+  final hands = ex != null && ex.perHand && !ex.oneSided ? 2 : 1;
+  return [for (final d in days) StrengthSession(d, byDay[d]!, hands: hands)];
 }
 
 enum OverloadStatus {
@@ -91,8 +98,6 @@ class OverloadTrend {
   final double? changePercent;
   final DateTime? since;
 }
-
-String _kg(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
 /// Compares sessions to say whether progressive overload is happening.
 ///
@@ -132,7 +137,7 @@ OverloadTrend overloadTrend(List<StrengthSession> sessions) {
   if (last.$2 > bestBefore) {
     status = OverloadStatus.progressing;
     message = change > 0
-        ? '+${_kg(change)} kg (${pct.toStringAsFixed(0)}%) in $span. Overload is on track.'
+        ? '${formatWeightChange(change)} (${pct.toStringAsFixed(0)}%) in $span. Overload is on track.'
         : 'New best today. Keep adding a little weight or a rep each session.';
   } else if (last.$2 < recentBest * 0.95) {
     status = OverloadStatus.dropping;
@@ -141,12 +146,12 @@ OverloadTrend overloadTrend(List<StrengthSession> sessions) {
     status = OverloadStatus.stalled;
     message =
         'No new best in $sessionsSinceBest sessions. Try one more rep per set, or a '
-        'small jump like 2.5 kg.';
+        'small jump like ${formatWeight(2.5)}.';
   } else {
     status = OverloadStatus.holding;
     message = change > 0
-        ? '+${_kg(change)} kg (${pct.toStringAsFixed(0)}%) in $span. Holding steady lately.'
-        : 'Holding steady. Aim to beat ${_kg(bestBefore)} kg next time.';
+        ? '${formatWeightChange(change)} (${pct.toStringAsFixed(0)}%) in $span. Holding steady lately.'
+        : 'Holding steady. Aim to beat ${formatWeight(bestBefore)} next time.';
   }
   return OverloadTrend(
     status: status,
@@ -193,7 +198,7 @@ List<PersonalRecord> newRecords(List<StrengthSession> earlier, StrengthSession l
   final e1 = latest.bestOneRepMax;
   final prevE1 = [for (final s in before) ?s.bestOneRepMax];
   if (e1 != null && prevE1.isNotEmpty && e1 > prevE1.reduce(math.max) + 0.01) {
-    records.add(PersonalRecord(PrKind.oneRepMax, '${_kg(e1.roundToDouble())} kg'));
+    records.add(PersonalRecord(PrKind.oneRepMax, formatWeight(e1.roundToDouble())));
   }
 
   // More reps than ever at a weight already lifted (the heaviest-weight record
@@ -215,7 +220,7 @@ List<PersonalRecord> newRecords(List<StrengthSession> earlier, StrengthSession l
   final vol = latest.volume;
   final prevVol = before.map((s) => s.volume).reduce(math.max);
   if (vol > 0 && prevVol > 0 && vol > prevVol) {
-    records.add(PersonalRecord(PrKind.volume, '${_kg(vol.roundToDouble())} kg'));
+    records.add(PersonalRecord(PrKind.volume, formatWeight(vol.roundToDouble())));
   }
   return records;
 }

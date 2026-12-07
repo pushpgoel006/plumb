@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/workout_store.dart';
 import '../../engine/exercise.dart';
+import '../../engine/fatigue.dart';
 import '../../engine/rep_counter.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
@@ -44,6 +45,20 @@ class SummaryScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: Space.m),
                   Text(_resultLine(), style: AppType.body),
+                  if (averageRomPercent(spec, reps) case final rom?) ...[
+                    const SizedBox(height: Space.s),
+                    Text(
+                      'Range of motion: $rom% of the full range on average.',
+                      style: AppType.small,
+                    ),
+                  ],
+                  if (set.fatigueWarned) ...[
+                    const SizedBox(height: Space.xs),
+                    Text(
+                      'The fatigue warning came up, so this set went close to your limit.',
+                      style: AppType.small,
+                    ),
+                  ],
                   const SizedBox(height: Space.xxxl),
                   Text('Rep by rep', style: AppType.heading),
                   const SizedBox(height: Space.l),

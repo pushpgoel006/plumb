@@ -12,7 +12,13 @@ import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/dashboard_charts.dart';
 import '../widgets/anatomy_model.dart';
+import '../widgets/front_back_switch.dart';
+import '../widgets/muscle_sheet.dart';
+import '../widgets/rom_card.dart';
 import '../widgets/soft_card.dart';
+import '../widgets/volume_heat_map.dart';
+import '../../gym/recovery.dart';
+import '../../data/units.dart';
 import '../../data/workout_store.dart';
 import '../../gym/gym_catalog.dart' show GymExercise, gymExerciseById;
 import '../../gym/strength.dart';
@@ -20,8 +26,18 @@ import 'exercise_detail_screen.dart';
 import 'setup_screen.dart';
 
 class _ProgressData {
-  const _ProgressData(this.entries, this.activity, this.camera);
+  const _ProgressData(
+    this.entries,
+    this.activity,
+    this.camera,
+    this.events,
+    this.allSets,
+    this.rom,
+  );
+  final Map<ExerciseSpec, List<int>> rom;
   final List<LogEntry> entries;
+  final List<TrainingEvent> events;
+  final List<SavedSet> allSets;
   final Map<DateTime, DayActivity> activity;
   final ProgressSummary camera;
 }
@@ -70,42 +86,44 @@ class _SectionSwitch extends StatelessWidget {
               ),
             ),
           ),
-          Row(
-            children: [
-              for (final s in _Section.values)
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: s == value,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => onChanged(s),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          AnimatedSwitcher(
-                            duration: Motion.quick,
-                            child: Icon(
-                              s.icon,
-                              key: ValueKey(s == value),
-                              size: 18,
-                              color: s == value ? Palette.accent : Palette.graphite,
+          Positioned.fill(
+            child: Row(
+              children: [
+                for (final s in _Section.values)
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      selected: s == value,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onChanged(s),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AnimatedSwitcher(
+                              duration: Motion.quick,
+                              child: Icon(
+                                s.icon,
+                                key: ValueKey(s == value),
+                                size: 18,
+                                color: s == value ? Palette.accent : Palette.graphite,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: Space.s),
-                          AnimatedDefaultTextStyle(
-                            duration: Motion.quick,
-                            style: s == value
-                                ? AppType.bodyStrong
-                                : AppType.body.copyWith(color: Palette.graphite),
-                            child: Text(s.label),
-                          ),
-                        ],
+                            const SizedBox(width: Space.s),
+                            AnimatedDefaultTextStyle(
+                              duration: Motion.quick,
+                              style: s == value
+                                  ? AppType.bodyStrong
+                                  : AppType.body.copyWith(color: Palette.graphite),
+                              child: Text(s.label),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -118,15 +136,33 @@ class _SectionSwitch extends StatelessWidget {
 ///   red, a calendar of training days, and what was done in that period.
 /// - Camera: improvement over time and form rating for camera-counted sets.
 class ProgressScreen extends StatefulWidget {
-  const ProgressScreen({super.key, required this.onSetSaved});
+  const ProgressScreen({super.key, required this.onSetSaved, this.revision = 0});
 
   final VoidCallback onSetSaved;
+
+  /// Bumped when something is logged; reloads the numbers in place.
+  final int revision;
 
   @override
   State<ProgressScreen> createState() => _ProgressScreenState();
 }
 
-class _ProgressScreenState extends State<ProgressScreen> {
+class _ProgressScreenState extends State<ProgressScreen> with AutomaticKeepAliveClientMixin {
+  bool _loaded = false;
+
+  // Stay alive when swiped away, so the 3D model isn't reloaded each time.
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void didUpdateWidget(ProgressScreen old) {
+    super.didUpdateWidget(old);
+    if (old.revision != widget.revision)
+      setState(() {
+        _data = _load();
+      });
+  }
+
   _Section _section = _Section.body;
   _Section _previousSection = _Section.body;
 
@@ -145,7 +181,10 @@ class _ProgressScreenState extends State<ProgressScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _data = _load();
+    if (!_loaded) {
+      _loaded = true;
+      _data = _load();
+    }
   }
 
   Future<_ProgressData> _load() async {
@@ -159,6 +198,9 @@ class _ProgressScreenState extends State<ProgressScreen> {
       ProgressSummary.compute(
         sets: id == null ? allSets : allSets.where((s) => s.exerciseId == id).toList(),
       ),
+      trainingEvents(cameraSets: allSets, logEntries: entries),
+      allSets,
+      romBySet(await store.repRows(since: DateTime.now().subtract(const Duration(days: 365)))),
     );
   }
 
@@ -196,6 +238,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return FutureBuilder<_ProgressData>(
       future: _data,
       builder: (context, snap) {
@@ -255,6 +298,16 @@ class _ProgressScreenState extends State<ProgressScreen> {
     );
   }
 
+  void _openMuscle(_ProgressData data, MuscleGroup m) {
+    final now = DateTime.now();
+    showMuscleSheet(
+      context,
+      muscle: m,
+      recovery: RecoveryMap.compute(data.events, now),
+      events: data.events,
+    );
+  }
+
   Widget _gym(_ProgressData data) {
     final period = PeriodSummary.of(data.activity, _range, _anchor);
     return Column(
@@ -264,6 +317,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
           period: period,
           back: _back,
           onFace: ({required bool back}) => setState(() => _back = back),
+          onMuscle: (m) => _openMuscle(data, m),
         ),
         const SizedBox(height: Space.l),
         _CalendarCard(
@@ -277,6 +331,11 @@ class _ProgressScreenState extends State<ProgressScreen> {
         ),
         const SizedBox(height: Space.l),
         _PeriodCard(period: period, onOpenDay: _openDay),
+        const SizedBox(height: Space.l),
+        VolumeHeatMap(
+          weeks: volumeByWeek(data.events, DateTime.now()),
+          onMuscle: (m) => _openMuscle(data, m),
+        ),
       ],
     );
   }
@@ -293,6 +352,10 @@ class _ProgressScreenState extends State<ProgressScreen> {
           _ImprovementCard(summary: data.camera),
           const SizedBox(height: Space.l),
           if (data.camera.rating case final rating?) _RatingCard(rating: rating),
+          if (data.rom.isNotEmpty) ...[
+            const SizedBox(height: Space.l),
+            RomCard(rom: data.rom, only: _exercise),
+          ],
         ],
       ],
     );
@@ -307,7 +370,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
         children: [
           Text(
             spec == null
-                ? 'No camera sets yet. Count a set from Train to see your reps and form improve here.'
+                ? 'No camera sets yet. Count a set from Today to see your reps and form improve here.'
                 : 'No ${spec.name.toLowerCase()} sets yet.',
             style: AppType.body,
           ),
@@ -362,11 +425,17 @@ String _periodHeadline(PeriodSummary p) {
 }
 
 class _TrainerCard extends StatelessWidget {
-  const _TrainerCard({required this.period, required this.back, required this.onFace});
+  const _TrainerCard({
+    required this.period,
+    required this.back,
+    required this.onFace,
+    required this.onMuscle,
+  });
 
   final PeriodSummary period;
   final bool back;
   final void Function({required bool back}) onFace;
+  final ValueChanged<MuscleGroup> onMuscle;
 
   static const _mainRed = Color(0xFFD5402D);
   static const _helperRed = Color(0xFFE79A86);
@@ -408,12 +477,16 @@ class _TrainerCard extends StatelessWidget {
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: AnatomyModel(intensity: period.intensity, back: back),
+                      child: AnatomyModel(
+                        intensity: period.intensity,
+                        back: back,
+                        onMuscleTap: onMuscle,
+                      ),
                     ),
                     Positioned(
                       top: Space.m,
                       left: Space.m,
-                      child: _FrontBackSwitch(back: back, onChanged: onFace),
+                      child: FrontBackSwitch(back: back, onChanged: onFace),
                     ),
                     Positioned(
                       top: Space.m + 6,
@@ -427,7 +500,7 @@ class _TrainerCard extends StatelessWidget {
                       bottom: Space.m,
                       left: Space.l,
                       child: Text(
-                        'Drag to turn',
+                        'Tap a muscle. Drag to turn.',
                         style: AppType.small.copyWith(color: const Color(0xFFB3ABA0), fontSize: 12),
                       ),
                     ),
@@ -525,53 +598,6 @@ class _MuscleChip extends StatelessWidget {
           color: main ? Palette.onAccent : const Color(0xFF8A2A1A),
           fontWeight: FontWeight.w600,
         ),
-      ),
-    );
-  }
-}
-
-class _FrontBackSwitch extends StatelessWidget {
-  const _FrontBackSwitch({required this.back, required this.onChanged});
-  final bool back;
-  final void Function({required bool back}) onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget option(String label, bool isBack) {
-      final on = back == isBack;
-      return Semantics(
-        button: true,
-        selected: on,
-        child: GestureDetector(
-          onTap: () => onChanged(back: isBack),
-          child: AnimatedContainer(
-            duration: Motion.quick,
-            padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: 6),
-            decoration: BoxDecoration(
-              color: on ? Palette.surface : Colors.transparent,
-              borderRadius: BorderRadius.circular(Radii.control),
-            ),
-            child: Text(
-              label,
-              style: AppType.small.copyWith(
-                color: on ? Palette.slate : const Color(0xFFD9D2C8),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(Radii.control),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [option('Front', false), option('Back', true)],
       ),
     );
   }
@@ -709,30 +735,32 @@ class _RangeSwitch extends StatelessWidget {
               ),
             ),
           ),
-          Row(
-            children: [
-              for (final r in ActivityRange.values)
-                Semantics(
-                  button: true,
-                  selected: r == value,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onChanged(r),
-                    child: SizedBox(
-                      width: _width,
-                      child: Center(
-                        child: Text(
-                          r.label,
-                          style: AppType.small.copyWith(
-                            color: r == value ? Palette.slate : Palette.graphite,
-                            fontWeight: r == value ? FontWeight.w700 : FontWeight.w500,
+          Positioned.fill(
+            child: Row(
+              children: [
+                for (final r in ActivityRange.values)
+                  Semantics(
+                    button: true,
+                    selected: r == value,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onChanged(r),
+                      child: SizedBox(
+                        width: _width,
+                        child: Center(
+                          child: Text(
+                            r.label,
+                            style: AppType.small.copyWith(
+                              color: r == value ? Palette.slate : Palette.graphite,
+                              fontWeight: r == value ? FontWeight.w700 : FontWeight.w500,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -1110,8 +1138,6 @@ class _StrengthItem {
   bool get hasWeights => sessions.any((s) => s.hasWeights);
 }
 
-String _kgText(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
-
 class _StrengthSection extends StatelessWidget {
   const _StrengthSection({required this.entries, required this.onOpen});
   final List<LogEntry> entries;
@@ -1224,12 +1250,23 @@ class _StrengthRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final last = item.sessions.last;
+    // The latest session with weights, so a later entry logged without sets
+    // doesn't hide them; for bodyweight moves, the latest reps.
+    final last = item.sessions.lastWhere((s) => s.hasWeights, orElse: () => item.sessions.last);
     final top = last.topSet;
     final e1 = last.bestOneRepMax;
-    final subtitle = top == null
-        ? 'Logged ${item.sessions.length} ${item.sessions.length == 1 ? 'time' : 'times'}, no weights'
-        : 'Last: ${top.text}${e1 == null ? '' : ', est. 1RM ${_kgText(e1.roundToDouble())} kg'}';
+    final reps = item.sessions
+        .lastWhere((s) => s.sets.any((x) => x.reps != null), orElse: () => item.sessions.last)
+        .sets
+        .map((s) => s.reps)
+        .whereType<int>()
+        .toList();
+    final times = '${item.sessions.length} ${item.sessions.length == 1 ? 'time' : 'times'}';
+    final subtitle = top != null
+        ? 'Last: ${top.text}${e1 == null ? '' : ', est. 1RM ${formatWeight(e1.roundToDouble())}'}'
+        : reps.isNotEmpty
+        ? 'Last: ${reps.join(', ')} reps. Logged $times'
+        : 'Logged $times, no weights';
     final values = [
       for (final s in item.sessions)
         if ((s.bestOneRepMax ?? s.topSet?.weightKg) case final double v) v,

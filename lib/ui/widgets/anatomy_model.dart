@@ -51,7 +51,9 @@ function plumbFace(back) {
 (function wait() {
   const mv = plumbViewer();
   if (!mv) { setTimeout(wait, 50); return; }
-  mv.addEventListener('load', plumbApply);
+  // Tell the app the model is ready, so it sends the current colours.
+  const ready = () => { plumbApply(); if (window.PlumbReady) PlumbReady.postMessage('loaded'); };
+  if (mv.loaded) ready(); else mv.addEventListener('load', ready);
 })();
 ''';
 
@@ -90,9 +92,17 @@ function plumbFace(back) {
       exposure: 1.05,
       loading: Loading.eager,
       relatedJs: _js,
-      onWebViewCreated: (controller) {
-        _web = controller;
-        _tint();
+      onWebViewCreated: (controller) => _web = controller,
+      // The page reports when the model has loaded; colours sent before then
+      // would be lost, so send them (and the facing side) at that moment.
+      javascriptChannels: {
+        JavascriptChannel(
+          'PlumbReady',
+          onMessageReceived: (_) {
+            _tint();
+            if (widget.back) _web?.runJavaScript('plumbFace(true)');
+          },
+        ),
       },
     );
   }

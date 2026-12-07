@@ -129,10 +129,11 @@ class WorkoutStore {
     final path = p.join(await getDatabasesPath(), 'plumb.db');
     final db = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, from, _) async {
         if (from < 2) await _createLogTables(db);
+        if (from < 3) await _createV3Tables(db);
       },
       onCreate: (db, _) async {
         await _createLogTables(db);
@@ -157,6 +158,8 @@ class WorkoutStore {
             PRIMARY KEY (set_id, idx)
           )''');
         await db.execute('CREATE INDEX sets_by_exercise ON sets(exercise_id, started_at)');
+        // Needs the sets and log tables above.
+        await _createV3Tables(db);
       },
     );
     return WorkoutStore._(db);
@@ -179,6 +182,45 @@ class WorkoutStore {
         PRIMARY KEY (entry_id, idx)
       )''');
     await db.execute('CREATE INDEX log_by_time ON log_entries(logged_at)');
+  }
+
+  /// Version 3: workout sessions (a day's entries grouped, with start and
+  /// end), routines (saved workouts, yours or AI-made), weekly reports, and a
+  /// flag for camera sets where the fatigue warning fired.
+  static Future<void> _createV3Tables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE workouts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER,
+        routine_id INTEGER
+      )''');
+    await db.execute('ALTER TABLE log_entries ADD COLUMN workout_id INTEGER');
+    await db.execute('''
+      CREATE TABLE routines (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'user',
+        created_at INTEGER NOT NULL
+      )''');
+    await db.execute('''
+      CREATE TABLE routine_items (
+        routine_id INTEGER NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+        idx INTEGER NOT NULL,
+        exercise_id TEXT NOT NULL,
+        target_sets INTEGER,
+        target_reps INTEGER,
+        target_weight_kg REAL,
+        PRIMARY KEY (routine_id, idx)
+      )''');
+    await db.execute('''
+      CREATE TABLE weekly_reports (
+        week_start INTEGER PRIMARY KEY,
+        stats TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )''');
+    await db.execute('ALTER TABLE sets ADD COLUMN fatigue_warned INTEGER NOT NULL DEFAULT 0');
   }
 
   // ---------------------------------------------------------------------------

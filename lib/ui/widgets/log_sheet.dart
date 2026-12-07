@@ -7,16 +7,17 @@ import '../../engine/exercises.dart' as camera;
 import '../../gym/gym_catalog.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../screens/exercise_detail_screen.dart';
 import '../screens/setup_screen.dart';
 
 /// Bottom sheet for logging one exercise. Weights and reps are optional:
 /// tapping Next with nothing filled in logs just the exercise.
 ///
-/// Returns true when something was logged.
-Future<bool> showLogSheet(BuildContext context, WorkoutStore store, GymExercise exercise) async {
+/// Returns the new entry's id, or null when nothing was logged.
+Future<int?> showLogSheet(BuildContext context, WorkoutStore store, GymExercise exercise) async {
   final last = await store.lastLogEntry(exercise.id);
-  if (!context.mounted) return false;
-  final logged = await showModalBottomSheet<bool>(
+  if (!context.mounted) return null;
+  return showModalBottomSheet<int>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -26,7 +27,6 @@ Future<bool> showLogSheet(BuildContext context, WorkoutStore store, GymExercise 
     ),
     builder: (_) => _LogSheet(store: store, exercise: exercise, last: last),
   );
-  return logged ?? false;
 }
 
 class _SetFields {
@@ -84,8 +84,8 @@ class _LogSheetState extends State<_LogSheet> {
     if (_saving) return;
     setState(() => _saving = true);
     final sets = [for (final s in _sets) s.toSet()]..removeWhere((s) => s.isEmpty);
-    await widget.store.addLogEntry(widget.exercise.id, DateTime.now(), sets);
-    if (mounted) Navigator.of(context).pop(true);
+    final id = await widget.store.addLogEntry(widget.exercise.id, DateTime.now(), sets);
+    if (mounted) Navigator.of(context).pop(id);
   }
 
   @override
@@ -125,23 +125,41 @@ class _LogSheetState extends State<_LogSheet> {
             Text('${ex.equipment.label}. ${ex.musclesText}', style: AppType.small),
             if (last != null) ...[
               const SizedBox(height: Space.m),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
-                decoration: BoxDecoration(
-                  color: Palette.surface,
+              Material(
+                color: Palette.surface,
+                borderRadius: BorderRadius.circular(Radii.inner),
+                child: InkWell(
                   borderRadius: BorderRadius.circular(Radii.inner),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.history_rounded, size: 18, color: Palette.graphite),
-                    const SizedBox(width: Space.s),
-                    Expanded(
-                      child: Text(
-                        'Last time, ${DateFormat('d MMM').format(last.loggedAt)}: ${last.summary}',
-                        style: AppType.small.copyWith(color: Palette.slate),
-                      ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ExerciseDetailScreen(exercise: widget.exercise),
                     ),
-                  ],
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.s, Space.s),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.history_rounded, size: 18, color: Palette.graphite),
+                        const SizedBox(width: Space.s),
+                        Expanded(
+                          child: Text(
+                            'Last time, ${DateFormat('d MMM').format(last.loggedAt)}: '
+                            '${last.summary}',
+                            style: AppType.small.copyWith(color: Palette.slate),
+                          ),
+                        ),
+                        const SizedBox(width: Space.s),
+                        Text(
+                          'Progress',
+                          style: AppType.small.copyWith(
+                            color: Palette.accent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, color: Palette.accent, size: 18),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ],

@@ -8,7 +8,10 @@ import '../../gym/day_classifier.dart';
 import '../../gym/gym_catalog.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../../gym/strength.dart';
 import '../widgets/log_sheet.dart';
+import '../widgets/pr_celebration.dart';
+import 'exercise_detail_screen.dart';
 import '../widgets/soft_card.dart';
 
 /// Gym log: pick any exercise, log weight and reps (or just the exercise).
@@ -49,10 +52,22 @@ class _LogScreenState extends State<LogScreen> {
   Future<void> _log(GymExercise ex) async {
     final store = AppScope.storeOf(context);
     final messenger = ScaffoldMessenger.of(context);
-    final logged = await showLogSheet(context, store, ex);
-    if (!logged || !mounted) return;
+    final entryId = await showLogSheet(context, store, ex);
+    if (entryId == null || !mounted) return;
     await _loadToday();
     widget.onLogged();
+
+    // Personal records: celebrate, and offer the progress page.
+    final records = recordsFromNewEntry(await store.logEntries(exerciseId: ex.id), entryId);
+    if (records.isNotEmpty && mounted) {
+      final open = await showPrCelebration(context, ex, records);
+      if (open && mounted) {
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => ExerciseDetailScreen(exercise: ex)));
+      }
+      return;
+    }
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -245,15 +260,27 @@ class _TodayCard extends StatelessWidget {
                     decoration: const BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
                   ),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          gymExerciseById(e.exerciseId)?.name ?? e.exerciseId,
-                          style: AppType.bodyStrong,
-                        ),
-                        Text(e.summary, style: AppType.small.copyWith(fontSize: 12)),
-                      ],
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(Radii.inner),
+                      onTap: () {
+                        final ex = gymExerciseById(e.exerciseId);
+                        if (ex == null) return;
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ExerciseDetailScreen(exercise: ex),
+                          ),
+                        );
+                      },
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            gymExerciseById(e.exerciseId)?.name ?? e.exerciseId,
+                            style: AppType.bodyStrong,
+                          ),
+                          Text(e.summary, style: AppType.small.copyWith(fontSize: 12)),
+                        ],
+                      ),
                     ),
                   ),
                   IconButton(

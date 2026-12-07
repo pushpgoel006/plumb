@@ -13,17 +13,23 @@ import '../../theme/tokens.dart';
 import '../widgets/dashboard_charts.dart';
 import '../widgets/anatomy_model.dart';
 import '../widgets/soft_card.dart';
+import '../../data/workout_store.dart';
+import '../../gym/gym_catalog.dart' show GymExercise, gymExerciseById;
+import '../../gym/strength.dart';
+import 'exercise_detail_screen.dart';
 import 'setup_screen.dart';
 
 class _ProgressData {
-  const _ProgressData(this.activity, this.camera);
+  const _ProgressData(this.entries, this.activity, this.camera);
+  final List<LogEntry> entries;
   final Map<DateTime, DayActivity> activity;
   final ProgressSummary camera;
 }
 
-/// The two halves of Progress, shown one at a time.
+/// The sections of Progress, shown one at a time.
 enum _Section {
-  gym('Gym', Icons.fitness_center_rounded),
+  body('Body', Icons.accessibility_new_rounded),
+  strength('Strength', Icons.fitness_center_rounded),
   camera('Camera', Icons.videocam_outlined);
 
   const _Section(this.label, this.icon);
@@ -31,8 +37,7 @@ enum _Section {
   final IconData icon;
 }
 
-/// Pill switch between the Gym and Camera sections. The white pill slides
-/// across to the chosen side.
+/// Pill switch between the sections. The white pill slides to the chosen one.
 class _SectionSwitch extends StatelessWidget {
   const _SectionSwitch({required this.value, required this.onChanged});
   final _Section value;
@@ -52,7 +57,7 @@ class _SectionSwitch extends StatelessWidget {
           AnimatedAlign(
             duration: const Duration(milliseconds: 340),
             curve: Curves.easeOutCubic,
-            alignment: value == _Section.gym ? Alignment.centerLeft : Alignment.centerRight,
+            alignment: Alignment(-1 + 2 * value.index / (_Section.values.length - 1), 0),
             child: FractionallySizedBox(
               widthFactor: 1 / _Section.values.length,
               heightFactor: 1,
@@ -122,7 +127,8 @@ class ProgressScreen extends StatefulWidget {
 }
 
 class _ProgressScreenState extends State<ProgressScreen> {
-  _Section _section = _Section.gym;
+  _Section _section = _Section.body;
+  _Section _previousSection = _Section.body;
 
   /// Camera-exercise filter. Null means all of them.
   ExerciseSpec? _exercise;
@@ -148,6 +154,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
     final entries = await store.logEntries();
     final id = _exercise?.id;
     return _ProgressData(
+      entries,
       buildActivity(cameraSets: allSets, logEntries: entries),
       ProgressSummary.compute(
         sets: id == null ? allSets : allSets.where((s) => s.exerciseId == id).toList(),
@@ -199,7 +206,14 @@ class _ProgressScreenState extends State<ProgressScreen> {
           children: [
             Text('Progress', style: AppType.display),
             const SizedBox(height: Space.l),
-            _SectionSwitch(value: _section, onChanged: (s) => setState(() => _section = s)),
+            _SectionSwitch(
+              value: _section,
+              onChanged: (s) => setState(() {
+                if (s == _section) return;
+                _previousSection = _section;
+                _section = s;
+              }),
+            ),
             const SizedBox(height: Space.l),
             if (data == null)
               const SizedBox(height: 400)
@@ -211,12 +225,14 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 layoutBuilder: (current, previous) =>
                     Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
                 transitionBuilder: (child, animation) {
-                  // The incoming section slides in from its own side: Gym from
-                  // the left, Camera from the right; the outgoing one leaves
-                  // the other way.
-                  final fromRight = child.key == const ValueKey(_Section.camera);
+                  // Sections slide in the direction of travel: going right,
+                  // the new one comes from the right and the old one leaves
+                  // to the left; going left, the reverse.
+                  final key = (child.key! as ValueKey<_Section>).value;
+                  final other = key == _section ? _previousSection : _section;
+                  final side = (key.index - other.index).sign.toDouble();
                   final offset = Tween<Offset>(
-                    begin: Offset(fromRight ? 0.35 : -0.35, 0),
+                    begin: Offset(0.35 * side, 0),
                     end: Offset.zero,
                   ).animate(animation);
                   return FadeTransition(
@@ -224,9 +240,14 @@ class _ProgressScreenState extends State<ProgressScreen> {
                     child: SlideTransition(position: offset, child: child),
                   );
                 },
-                child: _section == _Section.gym
-                    ? KeyedSubtree(key: const ValueKey(_Section.gym), child: _gym(data))
-                    : KeyedSubtree(key: const ValueKey(_Section.camera), child: _camera(data)),
+                child: KeyedSubtree(
+                  key: ValueKey(_section),
+                  child: switch (_section) {
+                    _Section.body => _gym(data),
+                    _Section.strength => _StrengthSection(entries: data.entries, onOpen: _push),
+                    _Section.camera => _camera(data),
+                  },
+                ),
               ),
           ],
         );
@@ -1069,4 +1090,248 @@ class _ChangeBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Strength: every logged exercise, its trend and records
+// ---------------------------------------------------------------------------
+
+class _StrengthItem {
+  _StrengthItem(this.exercise, this.sessions)
+    : trend = overloadTrend(sessions),
+      records = recordHistory(sessions);
+
+  final GymExercise exercise;
+  final List<StrengthSession> sessions;
+  final OverloadTrend trend;
+  final List<(StrengthSession, PersonalRecord)> records;
+
+  DateTime get lastDay => sessions.last.day;
+  bool get hasWeights => sessions.any((s) => s.hasWeights);
+}
+
+String _kgText(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+
+class _StrengthSection extends StatelessWidget {
+  const _StrengthSection({required this.entries, required this.onOpen});
+  final List<LogEntry> entries;
+  final Future<void> Function(Widget screen) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final byExercise = <String, List<LogEntry>>{};
+    for (final e in entries) {
+      byExercise.putIfAbsent(e.exerciseId, () => []).add(e);
+    }
+    final items = [
+      for (final MapEntry(key: id, value: list) in byExercise.entries)
+        if (gymExerciseById(id) case final GymExercise ex) _StrengthItem(ex, sessionsFrom(list)),
+    ]..sort((a, b) => b.lastDay.compareTo(a.lastDay));
+
+    if (items.isEmpty) {
+      return SoftCard(
+        padding: const EdgeInsets.all(Space.xl),
+        child: Text(
+          'Log exercises with weight and reps in the Log tab. Each one gets its own '
+          'progression chart, overload trend and personal records here.',
+          style: AppType.body,
+        ),
+      );
+    }
+
+    final now = DateTime.now();
+    final monthRecords = [
+      for (final i in items)
+        for (final r in i.records)
+          if (r.$1.day.year == now.year && r.$1.day.month == now.month) r,
+    ].length;
+    final weighted = items.where((i) => i.trend.status != OverloadStatus.starting).toList();
+    final progressing = weighted.where((i) => i.trend.status == OverloadStatus.progressing).length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SoftCard(
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Records this month', style: AppType.small.copyWith(fontSize: 12)),
+                    Row(
+                      children: [
+                        const Icon(Icons.emoji_events_rounded, color: Color(0xFFE0A31B), size: 22),
+                        const SizedBox(width: 6),
+                        Text('$monthRecords', style: AppType.title),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Container(width: 1, height: 40, color: Palette.rule),
+              const SizedBox(width: Space.l),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Progressing', style: AppType.small.copyWith(fontSize: 12)),
+                    if (weighted.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          'None yet. Log weights twice to see trends.',
+                          style: AppType.small.copyWith(color: Palette.slate),
+                        ),
+                      )
+                    else
+                      Text.rich(
+                        TextSpan(
+                          text: '$progressing',
+                          style: AppType.title,
+                          children: [
+                            TextSpan(
+                              text:
+                                  ' of ${weighted.length} ${weighted.length == 1 ? 'lift' : 'lifts'}',
+                              style: AppType.small,
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Space.l),
+        for (final item in items) ...[
+          _StrengthRow(
+            item: item,
+            onTap: () => onOpen(ExerciseDetailScreen(exercise: item.exercise)),
+          ),
+          const SizedBox(height: Space.s),
+        ],
+      ],
+    );
+  }
+}
+
+class _StrengthRow extends StatelessWidget {
+  const _StrengthRow({required this.item, required this.onTap});
+  final _StrengthItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = item.sessions.last;
+    final top = last.topSet;
+    final e1 = last.bestOneRepMax;
+    final subtitle = top == null
+        ? 'Logged ${item.sessions.length} ${item.sessions.length == 1 ? 'time' : 'times'}, no weights'
+        : 'Last: ${top.text}${e1 == null ? '' : ', est. 1RM ${_kgText(e1.roundToDouble())} kg'}';
+    final values = [
+      for (final s in item.sessions)
+        if ((s.bestOneRepMax ?? s.topSet?.weightKg) case final double v) v,
+    ];
+    final (chipText, chipColor) = switch (item.trend.status) {
+      OverloadStatus.progressing || OverloadStatus.holding
+          when (item.trend.changePercent ?? 0) > 0 =>
+        ('+${item.trend.changePercent!.toStringAsFixed(0)}%', Palette.accent),
+      OverloadStatus.stalled => ('Stalled', const Color(0xFFC98A12)),
+      OverloadStatus.dropping => ('Dropping', Palette.fault),
+      OverloadStatus.starting => ('New', Palette.graphite),
+      _ => ('Holding', Palette.graphite),
+    };
+
+    return SoftCard(
+      onTap: onTap,
+      radius: Radii.inner,
+      padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.m),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(child: Text(item.exercise.name, style: AppType.bodyStrong)),
+                    if (item.records.isNotEmpty) ...[
+                      const SizedBox(width: Space.s),
+                      const Icon(Icons.emoji_events_rounded, size: 15, color: Color(0xFFE0A31B)),
+                      Text(
+                        '${item.records.length}',
+                        style: AppType.small.copyWith(fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ],
+                ),
+                Text(subtitle, style: AppType.small.copyWith(fontSize: 12)),
+              ],
+            ),
+          ),
+          if (values.length >= 2) ...[
+            SizedBox(
+              width: 64,
+              height: 30,
+              child: CustomPaint(painter: _MiniTrendPainter(values, chipColor)),
+            ),
+            const SizedBox(width: Space.m),
+          ],
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: 4),
+            decoration: BoxDecoration(
+              color: chipColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(Radii.control),
+            ),
+            child: Text(
+              chipText,
+              style: AppType.small.copyWith(
+                fontSize: 12,
+                color: chipColor,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded, color: Palette.graphite),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniTrendPainter extends CustomPainter {
+  _MiniTrendPainter(this.values, this.color);
+  final List<double> values;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    var lo = values.reduce((a, b) => a < b ? a : b);
+    var hi = values.reduce((a, b) => a > b ? a : b);
+    if (hi - lo < 1) {
+      lo -= 1;
+      hi += 1;
+    }
+    double x(int i) => size.width * i / (values.length - 1);
+    double y(double v) => 3 + (size.height - 6) * (1 - (v - lo) / (hi - lo));
+    final path = Path()..moveTo(x(0), y(values[0]));
+    for (var i = 1; i < values.length; i++) {
+      path.lineTo(x(i), y(values[i]));
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawCircle(Offset(x(values.length - 1), y(values.last)), 3, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_MiniTrendPainter old) => old.values != values || old.color != color;
 }

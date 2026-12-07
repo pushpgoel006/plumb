@@ -1,0 +1,291 @@
+import 'package:flutter/material.dart';
+
+import 'data/workout_store.dart';
+import 'theme/app_theme.dart';
+import 'theme/tokens.dart';
+import 'ui/screens/coach_chat_screen.dart';
+import 'ui/screens/log_screen.dart';
+import 'ui/screens/progress_screen.dart';
+import 'ui/screens/train_screen.dart';
+
+/// Makes the workout store available to every screen.
+class AppScope extends InheritedWidget {
+  const AppScope({super.key, required this.store, required super.child});
+
+  final WorkoutStore store;
+
+  static WorkoutStore storeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppScope>()!.store;
+
+  @override
+  bool updateShouldNotify(AppScope old) => old.store != store;
+}
+
+class PlumbApp extends StatelessWidget {
+  const PlumbApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Plumb',
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(),
+      home: const HomeShell(),
+    );
+  }
+}
+
+/// Space to leave at the bottom of scrolling pages so the floating
+/// navigation bar and the Ask coach button never cover content.
+const navClearance = 176.0;
+
+/// Train and Progress as side-by-side pages: swipe between them, or tap the
+/// navigation bar, whose white pill slides along with the page.
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  final _pages = PageController();
+
+  /// Bumped whenever a set is saved, so both pages reload their numbers.
+  int _revision = 0;
+
+  void _changed() => setState(() => _revision++);
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int page) {
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    if (reduceMotion) {
+      _pages.jumpToPage(page);
+    } else {
+      _pages.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      extendBody: true,
+      body: SafeArea(
+        bottom: false,
+        child: Stack(
+          children: [
+            PageView(
+              controller: _pages,
+              children: [
+                TrainScreen(key: ValueKey('train$_revision'), onSetSaved: _changed),
+                ProgressScreen(key: ValueKey('progress$_revision'), onSetSaved: _changed),
+                // The log keeps its search and scroll position when other pages refresh.
+                LogScreen(key: const ValueKey('log'), onLogged: _changed),
+              ],
+            ),
+            Positioned(
+              right: Space.gutter,
+              bottom: 68 + Space.m + Space.l + MediaQuery.paddingOf(context).bottom,
+              child: AskCoachButton(
+                onPressed: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute<void>(builder: (_) => const CoachChatScreen())),
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.m),
+        child: PillNavBar(
+          controller: _pages,
+          onSelect: _goTo,
+          items: const [
+            PillNavItem(icon: Icons.fitness_center_rounded, label: 'Train'),
+            PillNavItem(icon: Icons.insights_rounded, label: 'Progress'),
+            PillNavItem(icon: Icons.edit_note_rounded, label: 'Log'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Small round button, always at the bottom right, that opens the AI coach.
+/// A soft ring around it marks it as the assistant, like the reference design.
+class AskCoachButton extends StatelessWidget {
+  const AskCoachButton({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Ask coach',
+      excludeSemantics: true,
+      child: Tooltip(
+        message: 'Ask coach',
+        child: GestureDetector(
+          onTap: onPressed,
+          child: Container(
+            width: 64,
+            height: 64,
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Palette.accent.withValues(alpha: 0.18),
+            ),
+            child: Container(
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Palette.accent,
+                boxShadow: [
+                  BoxShadow(color: Color(0x66E5603B), blurRadius: 18, offset: Offset(0, 6)),
+                ],
+              ),
+              child: const Icon(Icons.auto_awesome_rounded, color: Palette.onAccent, size: 24),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PillNavItem {
+  const PillNavItem({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+}
+
+/// Dark floating bar. A white pill marks the current page and slides with
+/// the page as you swipe; the current item shows its label and an accent
+/// icon, the others just an icon.
+class PillNavBar extends StatelessWidget {
+  const PillNavBar({
+    super.key,
+    required this.items,
+    required this.controller,
+    required this.onSelect,
+  });
+
+  final List<PillNavItem> items;
+  final PageController controller;
+  final ValueChanged<int> onSelect;
+
+  static const _pad = 6.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 68,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(Radii.control),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF4A4A4D), Color(0xFF2C2C2E)],
+        ),
+        boxShadow: Shadows.lifted,
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final itemWidth = (box.maxWidth - 2 * _pad) / items.length;
+          return AnimatedBuilder(
+            animation: controller,
+            builder: (context, _) {
+              final page = controller.hasClients && controller.position.haveDimensions
+                  ? controller.page ?? 0
+                  : controller.initialPage.toDouble();
+              return Stack(
+                children: [
+                  Positioned(
+                    left: _pad + page * itemWidth,
+                    top: _pad,
+                    bottom: _pad,
+                    width: itemWidth,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Palette.surface,
+                        borderRadius: BorderRadius.circular(Radii.control),
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    left: _pad,
+                    right: _pad,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < items.length; i++)
+                          Expanded(child: _item(i, (1 - (page - i).abs()).clamp(0.0, 1.0))),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  /// [t] is 1 when this item is the current page, 0 when fully away.
+  Widget _item(int i, double t) {
+    final item = items[i];
+    return Semantics(
+      selected: t > 0.5,
+      button: true,
+      label: item.label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onSelect(i),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Color.lerp(Colors.white.withValues(alpha: 0.12), Palette.accent, t),
+              ),
+              child: Icon(item.icon, size: 18, color: Palette.surface),
+            ),
+            Flexible(
+              child: ClipRect(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: t,
+                  child: Opacity(
+                    opacity: t,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Text(
+                        item.label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.fade,
+                        style: AppType.bodyStrong.copyWith(fontSize: 14),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

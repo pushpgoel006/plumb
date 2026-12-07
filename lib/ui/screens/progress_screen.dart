@@ -1,0 +1,1072 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../app.dart';
+import '../../data/dashboard_stats.dart';
+import '../../engine/exercise.dart';
+import '../../engine/exercises.dart';
+import '../../gym/activity.dart';
+import '../../gym/day_classifier.dart';
+import '../../gym/muscles.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/tokens.dart';
+import '../widgets/dashboard_charts.dart';
+import '../widgets/anatomy_model.dart';
+import '../widgets/soft_card.dart';
+import 'setup_screen.dart';
+
+class _ProgressData {
+  const _ProgressData(this.activity, this.camera);
+  final Map<DateTime, DayActivity> activity;
+  final ProgressSummary camera;
+}
+
+/// The two halves of Progress, shown one at a time.
+enum _Section {
+  gym('Gym', Icons.fitness_center_rounded),
+  camera('Camera', Icons.videocam_outlined);
+
+  const _Section(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+/// Pill switch between the Gym and Camera sections. The white pill slides
+/// across to the chosen side.
+class _SectionSwitch extends StatelessWidget {
+  const _SectionSwitch({required this.value, required this.onChanged});
+  final _Section value;
+  final ValueChanged<_Section> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: Palette.inset,
+        borderRadius: BorderRadius.circular(Radii.control),
+      ),
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            duration: const Duration(milliseconds: 340),
+            curve: Curves.easeOutCubic,
+            alignment: value == _Section.gym ? Alignment.centerLeft : Alignment.centerRight,
+            child: FractionallySizedBox(
+              widthFactor: 1 / _Section.values.length,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Palette.surface,
+                  borderRadius: BorderRadius.circular(Radii.control),
+                  boxShadow: Shadows.card,
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              for (final s in _Section.values)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: s == value,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onChanged(s),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          AnimatedSwitcher(
+                            duration: Motion.quick,
+                            child: Icon(
+                              s.icon,
+                              key: ValueKey(s == value),
+                              size: 18,
+                              color: s == value ? Palette.accent : Palette.graphite,
+                            ),
+                          ),
+                          const SizedBox(width: Space.s),
+                          AnimatedDefaultTextStyle(
+                            duration: Motion.quick,
+                            style: s == value
+                                ? AppType.bodyStrong
+                                : AppType.body.copyWith(color: Palette.graphite),
+                            child: Text(s.label),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Progress, in two sections chosen at the top:
+/// - Gym: a 3D body with the muscles worked in the chosen day, week or month in
+///   red, a calendar of training days, and what was done in that period.
+/// - Camera: improvement over time and form rating for camera-counted sets.
+class ProgressScreen extends StatefulWidget {
+  const ProgressScreen({super.key, required this.onSetSaved});
+
+  final VoidCallback onSetSaved;
+
+  @override
+  State<ProgressScreen> createState() => _ProgressScreenState();
+}
+
+class _ProgressScreenState extends State<ProgressScreen> {
+  _Section _section = _Section.gym;
+
+  /// Camera-exercise filter. Null means all of them.
+  ExerciseSpec? _exercise;
+  late Future<_ProgressData> _data;
+
+  /// The model opens on today.
+  ActivityRange _range = ActivityRange.day;
+  DateTime _anchor = dayOf(DateTime.now());
+  DateTime _month = dayOf(DateTime.now());
+
+  /// Whether the model shows the back of the body.
+  bool _back = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _data = _load();
+  }
+
+  Future<_ProgressData> _load() async {
+    final store = AppScope.storeOf(context);
+    final allSets = await store.sets(limit: 5000);
+    final entries = await store.logEntries();
+    final id = _exercise?.id;
+    return _ProgressData(
+      buildActivity(cameraSets: allSets, logEntries: entries),
+      ProgressSummary.compute(
+        sets: id == null ? allSets : allSets.where((s) => s.exerciseId == id).toList(),
+      ),
+    );
+  }
+
+  void _pickExercise(ExerciseSpec? spec) => setState(() {
+    _exercise = spec;
+    _data = _load();
+  });
+
+  void _pickDate(DateTime day) => setState(() => _anchor = day);
+
+  void _pickRange(ActivityRange r) => setState(() {
+    _range = r;
+    // Month view follows the calendar page you're looking at.
+    if (r == ActivityRange.month &&
+        (_anchor.year != _month.year || _anchor.month != _month.month)) {
+      _anchor = DateTime(_month.year, _month.month);
+    }
+  });
+
+  void _pickMonth(DateTime m) => setState(() {
+    _month = m;
+    if (_range == ActivityRange.month) _anchor = DateTime(m.year, m.month);
+  });
+
+  /// From the period list: jump to one day.
+  void _openDay(DateTime day) => setState(() {
+    _range = ActivityRange.day;
+    _anchor = day;
+  });
+
+  Future<void> _push(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    widget.onSetSaved();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<_ProgressData>(
+      future: _data,
+      builder: (context, snap) {
+        final data = snap.data;
+        final reduceMotion = MediaQuery.of(context).disableAnimations;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(Space.gutter, Space.xl, Space.gutter, navClearance),
+          children: [
+            Text('Progress', style: AppType.display),
+            const SizedBox(height: Space.l),
+            _SectionSwitch(value: _section, onChanged: (s) => setState(() => _section = s)),
+            const SizedBox(height: Space.l),
+            if (data == null)
+              const SizedBox(height: 400)
+            else
+              AnimatedSwitcher(
+                duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 380),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: (current, previous) =>
+                    Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
+                transitionBuilder: (child, animation) {
+                  // The incoming section slides in from its own side: Gym from
+                  // the left, Camera from the right; the outgoing one leaves
+                  // the other way.
+                  final fromRight = child.key == const ValueKey(_Section.camera);
+                  final offset = Tween<Offset>(
+                    begin: Offset(fromRight ? 0.35 : -0.35, 0),
+                    end: Offset.zero,
+                  ).animate(animation);
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(position: offset, child: child),
+                  );
+                },
+                child: _section == _Section.gym
+                    ? KeyedSubtree(key: const ValueKey(_Section.gym), child: _gym(data))
+                    : KeyedSubtree(key: const ValueKey(_Section.camera), child: _camera(data)),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _gym(_ProgressData data) {
+    final period = PeriodSummary.of(data.activity, _range, _anchor);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _TrainerCard(
+          period: period,
+          back: _back,
+          onFace: ({required bool back}) => setState(() => _back = back),
+        ),
+        const SizedBox(height: Space.l),
+        _CalendarCard(
+          month: _month,
+          range: _range,
+          trainedDays: data.activity.keys.toSet(),
+          period: period,
+          onRange: _pickRange,
+          onMonth: _pickMonth,
+          onSelect: _pickDate,
+        ),
+        const SizedBox(height: Space.l),
+        _PeriodCard(period: period, onOpenDay: _openDay),
+      ],
+    );
+  }
+
+  Widget _camera(_ProgressData data) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _ExercisePicker(value: _exercise, onChanged: _pickExercise),
+        const SizedBox(height: Space.l),
+        if (data.camera.isEmpty)
+          _cameraEmpty()
+        else ...[
+          _ImprovementCard(summary: data.camera),
+          const SizedBox(height: Space.l),
+          if (data.camera.rating case final rating?) _RatingCard(rating: rating),
+        ],
+      ],
+    );
+  }
+
+  Widget _cameraEmpty() {
+    final spec = _exercise;
+    return SoftCard(
+      padding: const EdgeInsets.all(Space.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            spec == null
+                ? 'No camera sets yet. Count a set from Train to see your reps and form improve here.'
+                : 'No ${spec.name.toLowerCase()} sets yet.',
+            style: AppType.body,
+          ),
+          if (spec != null) ...[
+            const SizedBox(height: Space.l),
+            FilledButton(
+              onPressed: () => _push(SetupScreen(spec: spec)),
+              child: Text('Start a ${spec.name.toLowerCase()} set'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Gym trainer
+// ---------------------------------------------------------------------------
+
+/// "Today, Monday 7 December", "This week, 7 to 13 December", "December 2026".
+String _periodTitle(PeriodSummary p) {
+  final today = dayOf(DateTime.now());
+  switch (p.range) {
+    case ActivityRange.day:
+      final diff = (today.difference(p.start).inHours / 24).round();
+      final date = DateFormat('EEEE d MMMM').format(p.start);
+      return switch (diff) {
+        0 => 'Today, $date',
+        1 => 'Yesterday, $date',
+        _ => date,
+      };
+    case ActivityRange.week:
+      final last = DateTime(p.end.year, p.end.month, p.end.day - 1);
+      final span = p.start.month == last.month
+          ? '${p.start.day} to ${DateFormat('d MMMM').format(last)}'
+          : '${DateFormat('d MMM').format(p.start)} to ${DateFormat('d MMM').format(last)}';
+      final thisWeek = !today.isBefore(p.start) && today.isBefore(p.end);
+      return thisWeek ? 'This week, $span' : 'Week of $span';
+    case ActivityRange.month:
+      return DateFormat('MMMM yyyy').format(p.start);
+  }
+}
+
+/// The big line under the model: the day's name, or how many days were trained.
+String _periodHeadline(PeriodSummary p) {
+  if (p.range == ActivityRange.day) {
+    return p.days.isEmpty ? DayFocus.rest.label : p.days.single.focus.label;
+  }
+  final n = p.days.length;
+  return n == 0 ? 'No training' : '$n training ${n == 1 ? 'day' : 'days'}';
+}
+
+class _TrainerCard extends StatelessWidget {
+  const _TrainerCard({required this.period, required this.back, required this.onFace});
+
+  final PeriodSummary period;
+  final bool back;
+  final void Function({required bool back}) onFace;
+
+  static const _mainRed = Color(0xFFD5402D);
+  static const _helperRed = Color(0xFFE79A86);
+
+  @override
+  Widget build(BuildContext context) {
+    final worked = period.intensity.entries.toList()
+      ..sort((a, b) {
+        final byLevel = b.value.compareTo(a.value);
+        if (byLevel != 0) return byLevel;
+        final byDays = (period.daysPerMuscle[b.key] ?? 0).compareTo(
+          period.daysPerMuscle[a.key] ?? 0,
+        );
+        return byDays != 0 ? byDays : a.key.index.compareTo(b.key.index);
+      });
+    final missed = period.regionsMissed;
+    final multiDay = period.range != ActivityRange.day;
+
+    return SoftCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.card)),
+            child: Semantics(
+              label: worked.isEmpty
+                  ? 'Body model, no muscles trained in this period'
+                  : 'Body model. Trained: ${worked.map((e) => e.key.label).join(', ')}',
+              child: Container(
+                height: 460,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF4B433C), Color(0xFF1D1916)],
+                  ),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: AnatomyModel(intensity: period.intensity, back: back),
+                    ),
+                    Positioned(
+                      top: Space.m,
+                      left: Space.m,
+                      child: _FrontBackSwitch(back: back, onChanged: onFace),
+                    ),
+                    Positioned(
+                      top: Space.m + 6,
+                      right: Space.l,
+                      child: Text(
+                        'Gym trainer',
+                        style: AppType.small.copyWith(color: const Color(0xFFD9D2C8)),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: Space.m,
+                      left: Space.l,
+                      child: Text(
+                        'Drag to turn',
+                        style: AppType.small.copyWith(color: const Color(0xFFB3ABA0), fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.l + 2, Space.l, Space.l + 2, Space.l + 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_periodTitle(period), style: AppType.small),
+                Text(_periodHeadline(period), style: AppType.title),
+                const SizedBox(height: Space.m),
+                if (worked.isEmpty)
+                  Text(
+                    period.range == ActivityRange.day
+                        ? 'Nothing trained on this day yet. Log a workout or pick a highlighted '
+                              'day in the calendar.'
+                        : 'Nothing trained in this period.',
+                    style: AppType.body,
+                  )
+                else
+                  Wrap(
+                    spacing: Space.s,
+                    runSpacing: Space.s,
+                    children: [
+                      for (final e in worked)
+                        _MuscleChip(
+                          muscle: e.key,
+                          main: e.value >= 1,
+                          days: multiDay ? period.daysPerMuscle[e.key] : null,
+                        ),
+                    ],
+                  ),
+                if (worked.isNotEmpty) ...[
+                  const SizedBox(height: Space.m),
+                  Row(
+                    children: [
+                      _dot(_mainRed),
+                      const SizedBox(width: 6),
+                      Text('Main muscles', style: AppType.small.copyWith(fontSize: 12)),
+                      const SizedBox(width: Space.l),
+                      _dot(_helperRed),
+                      const SizedBox(width: 6),
+                      Text('Helped', style: AppType.small.copyWith(fontSize: 12)),
+                    ],
+                  ),
+                ],
+                if (multiDay && worked.isNotEmpty && missed.isNotEmpty) ...[
+                  const SizedBox(height: Space.m),
+                  Text(
+                    'Not trained: ${missed.map((r) => r.word).join(', ')}.',
+                    style: AppType.small.copyWith(color: Palette.slate),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _dot(Color c) => Container(
+    width: 10,
+    height: 10,
+    decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+  );
+}
+
+class _MuscleChip extends StatelessWidget {
+  const _MuscleChip({required this.muscle, required this.main, this.days});
+  final MuscleGroup muscle;
+  final bool main;
+
+  /// In week and month views: on how many days it was a main muscle.
+  final int? days;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = days;
+    final text = d == null || d == 0 ? muscle.label : '${muscle.label} ×$d';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: 6),
+      decoration: BoxDecoration(
+        color: main ? const Color(0xFFD5402D) : const Color(0xFFF6D9D0),
+        borderRadius: BorderRadius.circular(Radii.control),
+      ),
+      child: Text(
+        text,
+        style: AppType.small.copyWith(
+          color: main ? Palette.onAccent : const Color(0xFF8A2A1A),
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _FrontBackSwitch extends StatelessWidget {
+  const _FrontBackSwitch({required this.back, required this.onChanged});
+  final bool back;
+  final void Function({required bool back}) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(String label, bool isBack) {
+      final on = back == isBack;
+      return Semantics(
+        button: true,
+        selected: on,
+        child: GestureDetector(
+          onTap: () => onChanged(back: isBack),
+          child: AnimatedContainer(
+            duration: Motion.quick,
+            padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: 6),
+            decoration: BoxDecoration(
+              color: on ? Palette.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(Radii.control),
+            ),
+            child: Text(
+              label,
+              style: AppType.small.copyWith(
+                color: on ? Palette.slate : const Color(0xFFD9D2C8),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(Radii.control),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [option('Front', false), option('Back', true)],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Calendar, with the Day / Week / Month switch
+// ---------------------------------------------------------------------------
+
+class _CalendarCard extends StatelessWidget {
+  const _CalendarCard({
+    required this.month,
+    required this.range,
+    required this.trainedDays,
+    required this.period,
+    required this.onRange,
+    required this.onMonth,
+    required this.onSelect,
+  });
+
+  final DateTime month;
+  final ActivityRange range;
+  final Set<DateTime> trainedDays;
+  final PeriodSummary period;
+  final ValueChanged<ActivityRange> onRange;
+  final ValueChanged<DateTime> onMonth;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final inMonth = trainedDays.where((d) => d.year == month.year && d.month == month.month).length;
+    final atCurrentMonth = month.year == now.year && month.month == now.month;
+
+    Widget arrow(IconData icon, String tip, VoidCallback? onTap) => IconButton(
+      onPressed: onTap,
+      tooltip: tip,
+      icon: Icon(icon),
+      style: IconButton.styleFrom(
+        backgroundColor: Palette.chalk,
+        foregroundColor: Palette.slate,
+        disabledForegroundColor: Palette.rule,
+        minimumSize: const Size(40, 40),
+      ),
+    );
+
+    return SoftCard(
+      padding: const EdgeInsets.fromLTRB(Space.l + 2, Space.l, Space.l + 2, Space.l + 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('Training days', style: AppType.heading)),
+              _RangeSwitch(value: range, onChanged: onRange),
+            ],
+          ),
+          const SizedBox(height: Space.s),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${DateFormat('MMMM yyyy').format(month)}: $inMonth '
+                  '${inMonth == 1 ? 'day' : 'days'}',
+                  style: AppType.small,
+                ),
+              ),
+              arrow(
+                Icons.chevron_left_rounded,
+                'Previous month',
+                () => onMonth(DateTime(month.year, month.month - 1)),
+              ),
+              const SizedBox(width: Space.xs),
+              arrow(
+                Icons.chevron_right_rounded,
+                'Next month',
+                atCurrentMonth ? null : () => onMonth(DateTime(month.year, month.month + 1)),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.m),
+          TrainingCalendar(
+            month: month,
+            trainedDays: trainedDays,
+            today: now,
+            selected: range == ActivityRange.day ? period.start : null,
+            weekBand: range == ActivityRange.week ? period.start : null,
+            onSelect: onSelect,
+          ),
+          const SizedBox(height: Space.s),
+          Text(switch (range) {
+            ActivityRange.day => 'Tap a day to see it on the model.',
+            ActivityRange.week => 'Tap any day to show its whole week on the model.',
+            ActivityRange.month => 'The model shows everything trained this month.',
+          }, style: AppType.small.copyWith(fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Small Day / Week / Month switch with a sliding white pill.
+class _RangeSwitch extends StatelessWidget {
+  const _RangeSwitch({required this.value, required this.onChanged});
+  final ActivityRange value;
+  final ValueChanged<ActivityRange> onChanged;
+
+  static const _width = 62.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final index = ActivityRange.values.indexOf(value);
+    return Container(
+      height: 36,
+      width: _width * ActivityRange.values.length + 6,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Palette.chalk,
+        borderRadius: BorderRadius.circular(Radii.control),
+      ),
+      child: Stack(
+        children: [
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            left: index * _width,
+            top: 0,
+            bottom: 0,
+            width: _width,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Palette.surface,
+                borderRadius: BorderRadius.circular(Radii.control),
+                boxShadow: Shadows.card,
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              for (final r in ActivityRange.values)
+                Semantics(
+                  button: true,
+                  selected: r == value,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onChanged(r),
+                    child: SizedBox(
+                      width: _width,
+                      child: Center(
+                        child: Text(
+                          r.label,
+                          style: AppType.small.copyWith(
+                            color: r == value ? Palette.slate : Palette.graphite,
+                            fontWeight: r == value ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. What was done in the period
+// ---------------------------------------------------------------------------
+
+class _PeriodCard extends StatelessWidget {
+  const _PeriodCard({required this.period, required this.onOpenDay});
+  final PeriodSummary period;
+  final ValueChanged<DateTime> onOpenDay;
+
+  @override
+  Widget build(BuildContext context) {
+    return period.range == ActivityRange.day ? _dayDetail() : _dayList();
+  }
+
+  /// Day view: every exercise with its sets.
+  Widget _dayDetail() {
+    final d = period.days.isEmpty ? null : period.days.single;
+    return SoftCard(
+      padding: const EdgeInsets.all(Space.l + 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(DateFormat('EEEE d MMMM').format(period.start), style: AppType.small),
+          Text(d?.focus.label ?? 'Rest day', style: AppType.heading),
+          const SizedBox(height: Space.s),
+          if (d == null)
+            Text(
+              'Nothing logged. Use the Log tab in the gym, or count a set with the camera.',
+              style: AppType.body,
+            )
+          else
+            for (final item in d.items)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.m),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _ItemIcon(camera: item.fromCamera),
+                    const SizedBox(width: Space.m),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(item.exercise.name, style: AppType.bodyStrong),
+                          Text(
+                            '${DateFormat('HH:mm').format(item.at)}. ${item.detail}',
+                            style: AppType.small.copyWith(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  /// Week and month views: one row per training day; tap to open it.
+  Widget _dayList() {
+    return SoftCard(
+      padding: const EdgeInsets.fromLTRB(Space.l + 2, Space.l + 2, Space.s, Space.s),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            period.range == ActivityRange.week ? 'This week\'s training' : 'This month\'s training',
+            style: AppType.heading,
+          ),
+          if (period.days.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.s, right: Space.l, bottom: Space.m),
+              child: Text('No training days in this period.', style: AppType.body),
+            )
+          else
+            for (final d in period.days.reversed)
+              InkWell(
+                borderRadius: BorderRadius.circular(Radii.inner),
+                onTap: () => onOpenDay(d.day),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Space.m),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 48,
+                        child: Column(
+                          children: [
+                            Text(
+                              DateFormat('EEE').format(d.day),
+                              style: AppType.small.copyWith(fontSize: 12),
+                            ),
+                            Text('${d.day.day}', style: AppType.figure),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: Space.m),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(d.focus.label, style: AppType.bodyStrong),
+                            Text(
+                              d.items.map((i) => i.exercise.name).toSet().join(', '),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppType.small.copyWith(fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: Palette.graphite),
+                    ],
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ItemIcon extends StatelessWidget {
+  const _ItemIcon({required this.camera});
+  final bool camera;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 36,
+    height: 36,
+    decoration: const BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
+    child: Icon(
+      camera ? Icons.videocam_outlined : Icons.fitness_center_rounded,
+      size: 18,
+      color: Palette.slate,
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 4. Camera exercises
+// ---------------------------------------------------------------------------
+
+class _ExercisePicker extends StatelessWidget {
+  const _ExercisePicker({required this.value, required this.onChanged});
+  final ExerciseSpec? value;
+  final ValueChanged<ExerciseSpec?> onChanged;
+
+  static const _all = '';
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: 'Choose an exercise',
+      initialValue: value?.id ?? _all,
+      onSelected: (id) => onChanged(id == _all ? null : exerciseById(id)),
+      position: PopupMenuPosition.under,
+      constraints: const BoxConstraints(minWidth: 280),
+      itemBuilder: (context) => [
+        _item(_all, 'All camera exercises', null),
+        for (final group in Equipment.values) ...[
+          PopupMenuItem<String>(
+            enabled: false,
+            height: 36,
+            child: Text(group.label, style: AppType.small),
+          ),
+          for (final e in exercises.where((e) => e.equipment == group))
+            _item(e.id, e.name, e.muscles),
+        ],
+      ],
+      child: Container(
+        height: 56,
+        padding: const EdgeInsets.only(left: 8, right: Space.l),
+        decoration: BoxDecoration(
+          color: Palette.surface,
+          borderRadius: BorderRadius.circular(Radii.control),
+          boxShadow: Shadows.card,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: const BoxDecoration(color: Palette.slate, shape: BoxShape.circle),
+              child: Icon(
+                value == null ? Icons.apps_rounded : Icons.videocam_outlined,
+                size: 19,
+                color: Palette.surface,
+              ),
+            ),
+            const SizedBox(width: Space.m),
+            Expanded(child: Text(value?.name ?? 'All camera exercises', style: AppType.bodyStrong)),
+            const Icon(Icons.keyboard_arrow_down_rounded, color: Palette.slate),
+          ],
+        ),
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _item(String id, String name, String? note) {
+    final selected = (value?.id ?? _all) == id;
+    return PopupMenuItem<String>(
+      value: id,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(name, style: selected ? AppType.bodyStrong : AppType.body),
+                if (note != null) Text(note, style: AppType.small.copyWith(fontSize: 12)),
+              ],
+            ),
+          ),
+          if (selected) const Icon(Icons.check_rounded, color: Palette.accent, size: 20),
+        ],
+      ),
+    );
+  }
+}
+
+class _CardHeader extends StatelessWidget {
+  const _CardHeader(this.title, {this.trailing});
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: Text(title, style: AppType.heading)),
+      ?trailing,
+    ],
+  );
+}
+
+class _ImprovementCard extends StatelessWidget {
+  const _ImprovementCard({required this.summary});
+  final ProgressSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final change = summary.repChange;
+    final sessions = summary.sessions;
+    return SoftCard(
+      padding: const EdgeInsets.all(Space.l + 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _CardHeader(
+            'Improvement',
+            trailing: change == null ? null : _ChangeBadge(change: change, unit: 'reps'),
+          ),
+          Text(
+            change == null
+                ? 'Reps per set. One more set and you\'ll see a trend.'
+                : 'Reps per set, from ${sessions.first.reps} in your first to '
+                      '${sessions.last.reps} in your latest. Best: ${summary.bestReps}.',
+            style: AppType.small,
+          ),
+          if (sessions.length >= 2) ...[
+            const SizedBox(height: Space.l),
+            ImprovementChart(sessions: sessions),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RatingCard extends StatelessWidget {
+  const _RatingCard({required this.rating});
+  final FormRating rating;
+
+  @override
+  Widget build(BuildContext context) {
+    final change = rating.change;
+    return SoftCard(
+      padding: const EdgeInsets.all(Space.l + 2),
+      child: Row(
+        children: [
+          Semantics(
+            label: 'Form rating ${rating.score} out of 100',
+            excludeSemantics: true,
+            child: ScoreRing(score: rating.score, size: 116),
+          ),
+          const SizedBox(width: Space.l + 2),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Form rating', style: AppType.small),
+                Text(rating.label, style: AppType.title),
+                const SizedBox(height: Space.xs),
+                Text(
+                  'Average of your last ${rating.setsUsed} '
+                  '${rating.setsUsed == 1 ? 'set' : 'sets'}.',
+                  style: AppType.small,
+                ),
+                if (change != null) ...[
+                  const SizedBox(height: Space.s),
+                  _ChangeBadge(change: change, unit: 'points', suffix: ' vs before'),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChangeBadge extends StatelessWidget {
+  const _ChangeBadge({required this.change, required this.unit, this.suffix = ''});
+  final int change;
+  final String unit;
+  final String suffix;
+
+  @override
+  Widget build(BuildContext context) {
+    final up = change > 0;
+    final text = change == 0 ? 'No change$suffix' : '${up ? '+' : ''}$change $unit$suffix';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: 6),
+      decoration: BoxDecoration(
+        color: up ? Palette.accent.withValues(alpha: 0.12) : Palette.chalk,
+        borderRadius: BorderRadius.circular(Radii.control),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (change != 0) ...[
+            Icon(
+              up ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+              size: 16,
+              color: up ? Palette.accent : Palette.graphite,
+            ),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            text,
+            style: AppType.small.copyWith(
+              color: up ? Palette.accent : Palette.graphite,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,408 @@
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+import '../engine/rep_counter.dart';
+
+/// One finished set, as stored.
+class SavedSet {
+  const SavedSet({
+    this.id,
+    required this.exerciseId,
+    required this.startedAt,
+    required this.duration,
+    required this.fullReps,
+    required this.shortReps,
+    required this.formScore,
+  });
+
+  final int? id;
+  final String exerciseId;
+  final DateTime startedAt;
+  final Duration duration;
+  final int fullReps;
+  final int shortReps;
+
+  /// Average score of the full reps, 0..100. Null when there were none.
+  final int? formScore;
+
+  factory SavedSet.fromReps({
+    required String exerciseId,
+    required DateTime startedAt,
+    required Duration duration,
+    required List<RepRecord> reps,
+  }) {
+    final full = reps.where((r) => r.full).toList();
+    return SavedSet(
+      exerciseId: exerciseId,
+      startedAt: startedAt,
+      duration: duration,
+      fullReps: full.length,
+      shortReps: reps.length - full.length,
+      formScore: full.isEmpty
+          ? null
+          : (full.fold<int>(0, (sum, r) => sum + r.score) / full.length).round(),
+    );
+  }
+
+  factory SavedSet._fromRow(Map<String, Object?> row) => SavedSet(
+    id: row['id'] as int,
+    exerciseId: row['exercise_id'] as String,
+    startedAt: DateTime.fromMillisecondsSinceEpoch(row['started_at'] as int),
+    duration: Duration(milliseconds: row['duration_ms'] as int),
+    fullReps: row['full_reps'] as int,
+    shortReps: row['short_reps'] as int,
+    formScore: row['form_score'] as int?,
+  );
+}
+
+/// One set in the gym log. Either value may be missing.
+class LogSet {
+  const LogSet({this.weightKg, this.reps});
+  final double? weightKg;
+  final int? reps;
+
+  bool get isEmpty => weightKg == null && reps == null;
+
+  /// "60 kg × 10", "60 kg", "10 reps".
+  String get text {
+    final w = weightKg == null ? null : '${_trim(weightKg!)} kg';
+    final r = reps == null ? null : '$reps';
+    if (w != null && r != null) return '$w × $r';
+    return w ?? '$r reps';
+  }
+
+  static String _trim(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+}
+
+/// One exercise logged in the gym.
+class LogEntry {
+  const LogEntry({
+    required this.id,
+    required this.exerciseId,
+    required this.loggedAt,
+    required this.sets,
+  });
+
+  final int id;
+  final String exerciseId;
+  final DateTime loggedAt;
+  final List<LogSet> sets;
+
+  /// "3 sets: 60 kg × 10, 60 kg × 8, 55 kg × 8", or "Logged without sets".
+  String get summary {
+    if (sets.isEmpty) return 'Logged without sets';
+    final n = sets.length;
+    return '$n ${n == 1 ? 'set' : 'sets'}: ${sets.map((s) => s.text).join(', ')}';
+  }
+}
+
+/// One stored rep, with the set it belongs to.
+class RepRow {
+  const RepRow({
+    required this.setId,
+    required this.exerciseId,
+    required this.setStartedAt,
+    required this.rep,
+  });
+
+  final int setId;
+  final String exerciseId;
+  final DateTime setStartedAt;
+  final RepRecord rep;
+}
+
+class WeekTotal {
+  const WeekTotal(this.weekStart, this.reps);
+  final DateTime weekStart;
+  final int reps;
+}
+
+/// Local SQLite storage. Everything stays on the phone; no video is saved,
+/// only the numbers each rep produced.
+class WorkoutStore {
+  WorkoutStore._(this._db);
+
+  final Database _db;
+
+  static Future<WorkoutStore> open() async {
+    final path = p.join(await getDatabasesPath(), 'plumb.db');
+    final db = await openDatabase(
+      path,
+      version: 2,
+      onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+      onUpgrade: (db, from, _) async {
+        if (from < 2) await _createLogTables(db);
+      },
+      onCreate: (db, _) async {
+        await _createLogTables(db);
+        await db.execute('''
+          CREATE TABLE sets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            exercise_id TEXT NOT NULL,
+            started_at INTEGER NOT NULL,
+            duration_ms INTEGER NOT NULL,
+            full_reps INTEGER NOT NULL,
+            short_reps INTEGER NOT NULL,
+            form_score INTEGER
+          )''');
+        await db.execute('''
+          CREATE TABLE reps (
+            set_id INTEGER NOT NULL REFERENCES sets(id) ON DELETE CASCADE,
+            idx INTEGER NOT NULL,
+            full INTEGER NOT NULL,
+            deepest_angle REAL NOT NULL,
+            duration_ms INTEGER NOT NULL,
+            faults TEXT NOT NULL,
+            PRIMARY KEY (set_id, idx)
+          )''');
+        await db.execute('CREATE INDEX sets_by_exercise ON sets(exercise_id, started_at)');
+      },
+    );
+    return WorkoutStore._(db);
+  }
+
+  /// Gym log: one entry per exercise logged, with optional sets of weight and reps.
+  static Future<void> _createLogTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE log_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        exercise_id TEXT NOT NULL,
+        logged_at INTEGER NOT NULL
+      )''');
+    await db.execute('''
+      CREATE TABLE log_sets (
+        entry_id INTEGER NOT NULL REFERENCES log_entries(id) ON DELETE CASCADE,
+        idx INTEGER NOT NULL,
+        weight_kg REAL,
+        reps INTEGER,
+        PRIMARY KEY (entry_id, idx)
+      )''');
+    await db.execute('CREATE INDEX log_by_time ON log_entries(logged_at)');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gym log
+  // ---------------------------------------------------------------------------
+
+  /// Logs one exercise. [sets] may be empty: the exercise is logged on its own.
+  Future<int> addLogEntry(String exerciseId, DateTime at, List<LogSet> sets) {
+    return _db.transaction((txn) async {
+      final id = await txn.insert('log_entries', {
+        'exercise_id': exerciseId,
+        'logged_at': at.millisecondsSinceEpoch,
+      });
+      for (var i = 0; i < sets.length; i++) {
+        await txn.insert('log_sets', {
+          'entry_id': id,
+          'idx': i + 1,
+          'weight_kg': sets[i].weightKg,
+          'reps': sets[i].reps,
+        });
+      }
+      return id;
+    });
+  }
+
+  Future<void> deleteLogEntry(int id) async {
+    await _db.delete('log_sets', where: 'entry_id = ?', whereArgs: [id]);
+    await _db.delete('log_entries', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Log entries in a time range (oldest first), or all of them.
+  Future<List<LogEntry>> logEntries({DateTime? since, DateTime? until, String? exerciseId}) async {
+    final where = <String>[];
+    final args = <Object>[];
+    if (since != null) {
+      where.add('logged_at >= ?');
+      args.add(since.millisecondsSinceEpoch);
+    }
+    if (until != null) {
+      where.add('logged_at < ?');
+      args.add(until.millisecondsSinceEpoch);
+    }
+    if (exerciseId != null) {
+      where.add('exercise_id = ?');
+      args.add(exerciseId);
+    }
+    final entries = await _db.query(
+      'log_entries',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: args,
+      orderBy: 'logged_at',
+    );
+    if (entries.isEmpty) return const [];
+    final ids = entries.map((e) => e['id'] as int).toList();
+    final sets = await _db.query(
+      'log_sets',
+      where: 'entry_id IN (${List.filled(ids.length, '?').join(',')})',
+      whereArgs: ids,
+      orderBy: 'entry_id, idx',
+    );
+    final byEntry = <int, List<LogSet>>{};
+    for (final s in sets) {
+      byEntry
+          .putIfAbsent(s['entry_id'] as int, () => [])
+          .add(LogSet(weightKg: (s['weight_kg'] as num?)?.toDouble(), reps: s['reps'] as int?));
+    }
+    return [
+      for (final e in entries)
+        LogEntry(
+          id: e['id'] as int,
+          exerciseId: e['exercise_id'] as String,
+          loggedAt: DateTime.fromMillisecondsSinceEpoch(e['logged_at'] as int),
+          sets: byEntry[e['id']] ?? const [],
+        ),
+    ];
+  }
+
+  /// The most recent entry for an exercise, for "last time" hints.
+  Future<LogEntry?> lastLogEntry(String exerciseId) async {
+    final rows = await _db.query(
+      'log_entries',
+      columns: ['logged_at'],
+      where: 'exercise_id = ?',
+      whereArgs: [exerciseId],
+      orderBy: 'logged_at DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final at = DateTime.fromMillisecondsSinceEpoch(rows.first['logged_at'] as int);
+    final list = await logEntries(
+      since: at,
+      until: at.add(const Duration(milliseconds: 1)),
+      exerciseId: exerciseId,
+    );
+    return list.isEmpty ? null : list.last;
+  }
+
+  Future<int> saveSet(SavedSet set, List<RepRecord> reps) {
+    return _db.transaction((txn) async {
+      final id = await txn.insert('sets', {
+        'exercise_id': set.exerciseId,
+        'started_at': set.startedAt.millisecondsSinceEpoch,
+        'duration_ms': set.duration.inMilliseconds,
+        'full_reps': set.fullReps,
+        'short_reps': set.shortReps,
+        'form_score': set.formScore,
+      });
+      final batch = txn.batch();
+      for (final r in reps) {
+        batch.insert('reps', {
+          'set_id': id,
+          'idx': r.index,
+          'full': r.full ? 1 : 0,
+          'deepest_angle': r.deepestAngle,
+          'duration_ms': r.duration.inMilliseconds,
+          'faults': r.faultIds.join(','),
+        });
+      }
+      await batch.commit(noResult: true);
+      return id;
+    });
+  }
+
+  Future<List<SavedSet>> sets({String? exerciseId, DateTime? since, int limit = 200}) async {
+    final where = <String>[];
+    final args = <Object>[];
+    if (exerciseId != null) {
+      where.add('exercise_id = ?');
+      args.add(exerciseId);
+    }
+    if (since != null) {
+      where.add('started_at >= ?');
+      args.add(since.millisecondsSinceEpoch);
+    }
+    final rows = await _db.query(
+      'sets',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: args,
+      orderBy: 'started_at DESC',
+      limit: limit,
+    );
+    return rows.map(SavedSet._fromRow).toList();
+  }
+
+  Future<List<RepRecord>> repsFor(int setId) async {
+    final rows = await _db.query('reps', where: 'set_id = ?', whereArgs: [setId], orderBy: 'idx');
+    return rows.map(_repFromRow).toList();
+  }
+
+  /// Every rep since [since], with its set, oldest first. Optionally one exercise only.
+  Future<List<RepRow>> repRows({required DateTime since, String? exerciseId}) async {
+    final rows = await _db.rawQuery(
+      'SELECT r.*, s.exercise_id, s.started_at FROM reps r JOIN sets s ON s.id = r.set_id '
+      'WHERE s.started_at >= ?${exerciseId == null ? '' : ' AND s.exercise_id = ?'} '
+      'ORDER BY s.started_at, r.idx',
+      [since.millisecondsSinceEpoch, ?exerciseId],
+    );
+    return [
+      for (final r in rows)
+        RepRow(
+          setId: r['set_id'] as int,
+          exerciseId: r['exercise_id'] as String,
+          setStartedAt: DateTime.fromMillisecondsSinceEpoch(r['started_at'] as int),
+          rep: _repFromRow(r),
+        ),
+    ];
+  }
+
+  /// Every rep of the latest [count] sets, oldest first. Optionally one exercise only.
+  Future<List<RepRow>> repsOfLatestSets(int count, {String? exerciseId}) async {
+    final filter = exerciseId == null ? '' : 'WHERE exercise_id = ?';
+    final rows = await _db.rawQuery(
+      'SELECT r.*, s.exercise_id, s.started_at FROM reps r JOIN sets s ON s.id = r.set_id '
+      'WHERE s.id IN (SELECT id FROM sets $filter ORDER BY started_at DESC LIMIT ?) '
+      'ORDER BY s.started_at, r.idx',
+      [?exerciseId, count],
+    );
+    return [
+      for (final r in rows)
+        RepRow(
+          setId: r['set_id'] as int,
+          exerciseId: r['exercise_id'] as String,
+          setStartedAt: DateTime.fromMillisecondsSinceEpoch(r['started_at'] as int),
+          rep: _repFromRow(r),
+        ),
+    ];
+  }
+
+  static RepRecord _repFromRow(Map<String, Object?> r) {
+    final faults = r['faults'] as String;
+    return RepRecord(
+      index: r['idx'] as int,
+      full: r['full'] == 1,
+      deepestAngle: (r['deepest_angle'] as num).toDouble(),
+      duration: Duration(milliseconds: r['duration_ms'] as int),
+      faultIds: faults.isEmpty ? const [] : faults.split(','),
+    );
+  }
+
+  /// Highest full-rep count in a single set, per exercise.
+  Future<Map<String, int>> bestSets() async {
+    final rows = await _db.rawQuery(
+      'SELECT exercise_id, MAX(full_reps) AS best FROM sets GROUP BY exercise_id',
+    );
+    return {for (final r in rows) r['exercise_id'] as String: r['best'] as int};
+  }
+
+  /// Full reps per calendar week (weeks start on Monday), oldest first.
+  Future<List<WeekTotal>> weeklyTotals(String exerciseId, {int weeks = 8}) async {
+    final thisWeek = startOfWeek(DateTime.now());
+    DateTime week(int i) =>
+        DateTime(thisWeek.year, thisWeek.month, thisWeek.day - 7 * (weeks - 1 - i));
+    final first = week(0);
+    final recent = await sets(exerciseId: exerciseId, since: first, limit: 10000);
+    final totals = List<int>.filled(weeks, 0);
+    for (final s in recent) {
+      // Round through hours so a daylight-saving shift can't move a set into the wrong week.
+      final days = (startOfWeek(s.startedAt).difference(first).inHours / 24).round();
+      final i = days ~/ 7;
+      if (i >= 0 && i < weeks) totals[i] += s.fullReps;
+    }
+    return [for (var i = 0; i < weeks; i++) WeekTotal(week(i), totals[i])];
+  }
+}
+
+DateTime startOfWeek(DateTime t) =>
+    DateTime(t.year, t.month, t.day - (t.weekday - DateTime.monday));

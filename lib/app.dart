@@ -9,6 +9,7 @@ import 'ui/screens/coach_chat_screen.dart';
 import 'ui/screens/log_screen.dart';
 import 'ui/screens/progress_screen.dart';
 import 'ui/screens/today_screen.dart';
+import 'ui/widgets/camera_sheet.dart';
 
 /// Makes the workout store available to every screen.
 class AppScope extends InheritedWidget {
@@ -94,6 +95,18 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
+  /// A floating button that slides away while you scroll down.
+  Widget _floating(Widget button) => AnimatedSlide(
+    offset: _coachVisible ? Offset.zero : const Offset(0, 0.4),
+    duration: const Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+    child: AnimatedOpacity(
+      opacity: _coachVisible ? 1 : 0,
+      duration: const Duration(milliseconds: 180),
+      child: IgnorePointer(ignoring: !_coachVisible, child: button),
+    ),
+  );
+
   void _goTo(int page) {
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     if (reduceMotion) {
@@ -137,23 +150,20 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
             Positioned(
+              left: Space.gutter,
+              bottom: 68 + Space.m + Space.l + MediaQuery.paddingOf(context).bottom,
+              child: _floating(
+                CameraButton(onPressed: () => showCameraSheet(context, onDone: _changed)),
+              ),
+            ),
+            Positioned(
               right: Space.gutter,
               bottom: 68 + Space.m + Space.l + MediaQuery.paddingOf(context).bottom,
-              child: AnimatedSlide(
-                offset: _coachVisible ? Offset.zero : const Offset(0, 0.4),
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                child: AnimatedOpacity(
-                  opacity: _coachVisible ? 1 : 0,
-                  duration: const Duration(milliseconds: 180),
-                  child: IgnorePointer(
-                    ignoring: !_coachVisible,
-                    child: AskCoachButton(
-                      onPressed: () => Navigator.of(
-                        context,
-                      ).push(MaterialPageRoute<void>(builder: (_) => const CoachChatScreen())),
-                    ),
-                  ),
+              child: _floating(
+                AskCoachButton(
+                  onPressed: () => Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute<void>(builder: (_) => const CoachChatScreen())),
                 ),
               ),
             ),
@@ -209,6 +219,45 @@ class AskCoachButton extends StatelessWidget {
                 ],
               ),
               child: const Icon(Icons.auto_awesome_rounded, color: Palette.onAccent, size: 24),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Round button at the bottom left that opens the camera: the counterpart of
+/// the coach button, dark with an orange camera, so the two never look alike.
+class CameraButton extends StatelessWidget {
+  const CameraButton({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Count with the camera',
+      excludeSemantics: true,
+      child: Tooltip(
+        message: 'Count with the camera',
+        child: GestureDetector(
+          onTap: onPressed,
+          child: Container(
+            width: 64,
+            height: 64,
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Palette.slate.withValues(alpha: 0.14),
+            ),
+            child: Container(
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Palette.slate,
+                boxShadow: Shadows.lifted,
+              ),
+              child: const Icon(Icons.videocam_rounded, color: Palette.accent, size: 26),
             ),
           ),
         ),

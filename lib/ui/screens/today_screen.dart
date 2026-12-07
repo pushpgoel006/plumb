@@ -17,17 +17,11 @@ import '../widgets/weekly_report_card.dart';
 import 'routine_run_screen.dart';
 
 class _TodayData {
-  const _TodayData({
-    required this.events,
-    required this.recovery,
-    required this.suggestion,
-    required this.best,
-  });
+  const _TodayData({required this.events, required this.recovery, required this.suggestion});
 
   final List<TrainingEvent> events;
   final RecoveryMap recovery;
   final TrainSuggestion suggestion;
-  final Map<String, int> best;
 }
 
 /// Home. How recovered each muscle is, what to train today, then the
@@ -104,7 +98,6 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
         events: events,
         routines: await store.routines(),
       ),
-      best: await store.bestSets(),
     );
   }
 

@@ -20,7 +20,6 @@ import 'routine_run_screen.dart';
 import 'settings_screen.dart';
 import '../../engine/exercises.dart';
 import 'guide_screen.dart';
-import 'live_screen.dart';
 import 'setup_screen.dart';
 
 /// Gym log: pick any exercise, log weight and reps (or just the exercise).
@@ -151,12 +150,6 @@ class _LogScreenState extends State<LogScreen> {
     widget.onLogged();
   }
 
-  Future<void> _autoDetect() async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LiveScreen()));
-    await _loadToday();
-    widget.onLogged();
-  }
-
   /// Fixes a logged entry's sets.
   Future<void> _edit(LogEntry entry) async {
     final ex = gymExerciseById(entry.exerciseId);
@@ -258,8 +251,6 @@ class _LogScreenState extends State<LogScreen> {
                     _openEditor(Routine(name: '', items: routineItemsFromEntries(_today))),
               ),
               const SizedBox(height: Space.l),
-              _CameraCard(onTap: _autoDetect),
-              const SizedBox(height: Space.l),
               _TodayCard(entries: _today, onDelete: _delete, onEdit: _edit),
               const SizedBox(height: Space.l),
               _SearchField(controller: _search, onChanged: () => setState(() {})),
@@ -319,50 +310,6 @@ class _LogScreenState extends State<LogScreen> {
                 ),
         ),
       ],
-    );
-  }
-}
-
-/// "Just start moving": the camera works out the exercise and counts it.
-class _CameraCard extends StatelessWidget {
-  const _CameraCard({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return SoftCard(
-      onTap: onTap,
-      color: Palette.slate,
-      radius: Radii.inner + 4,
-      padding: const EdgeInsets.fromLTRB(Space.m, Space.m, Space.l, Space.m),
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: const BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
-            child: const Icon(Icons.videocam_rounded, color: Palette.onAccent),
-          ),
-          const SizedBox(width: Space.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Count with the camera',
-                  style: AppType.heading.copyWith(color: Palette.chalk),
-                ),
-                Text(
-                  'Just start moving: it works out the exercise, counts reps and checks form. '
-                  'Or tap the camera next to an exercise below.',
-                  style: AppType.small.copyWith(color: Palette.rule),
-                ),
-              ],
-            ),
-          ),
-          const Icon(Icons.chevron_right_rounded, color: Palette.rule),
-        ],
-      ),
     );
   }
 }

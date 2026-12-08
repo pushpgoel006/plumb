@@ -220,7 +220,7 @@ class _PoseCameraViewState extends State<PoseCameraView> with WidgetsBindingObse
     final problem = _problem;
     if (problem != null) {
       return ColoredBox(
-        color: Palette.slate,
+        color: Fixed.slate,
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(Space.xxl),
@@ -228,7 +228,7 @@ class _PoseCameraViewState extends State<PoseCameraView> with WidgetsBindingObse
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(problem, style: AppType.body.copyWith(color: Palette.chalk)),
+                Text(problem, style: AppType.body.copyWith(color: Fixed.chalk)),
                 const SizedBox(height: Space.l),
                 OutlinedButton(
                   onPressed: () {
@@ -236,8 +236,8 @@ class _PoseCameraViewState extends State<PoseCameraView> with WidgetsBindingObse
                     _restart();
                   },
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Palette.chalk,
-                    side: const BorderSide(color: Palette.chalk),
+                    foregroundColor: Fixed.chalk,
+                    side: const BorderSide(color: Fixed.chalk),
                     minimumSize: const Size(0, 48),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(Radii.control),
@@ -255,12 +255,12 @@ class _PoseCameraViewState extends State<PoseCameraView> with WidgetsBindingObse
     final controller = _controller;
     final previewSize = controller?.value.previewSize;
     if (controller == null || !controller.value.isInitialized || previewSize == null) {
-      return const ColoredBox(color: Palette.slate);
+      return const ColoredBox(color: Fixed.slate);
     }
     // The preview size is reported in landscape; the app is portrait-only.
     final w = previewSize.height, h = previewSize.width;
     return ColoredBox(
-      color: Palette.slate,
+      color: Fixed.slate,
       child: ClipRect(
         child: FittedBox(
           fit: BoxFit.cover,

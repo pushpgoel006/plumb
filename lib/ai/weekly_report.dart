@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:intl/intl.dart';
 
 import '../data/workout_store.dart';
+import '../diet/diet_log.dart';
 import '../gym/activity.dart';
 import '../gym/muscles.dart';
 import '../gym/recovery.dart';
@@ -25,6 +26,10 @@ class WeekStats {
     required this.cameraReps,
     required this.averageForm,
     required this.fatigueSets,
+    this.foodDays = 0,
+    this.proteinDaysHit = 0,
+    this.averageKcal,
+    this.proteinTarget,
   });
 
   final DateTime weekStart;
@@ -44,6 +49,13 @@ class WeekStats {
   final int cameraReps;
   final int? averageForm;
   final int fatigueSets;
+
+  /// Days with food logged, days that reached the protein target, and the
+  /// average calories on logged days (diet, when tracked).
+  final int foodDays;
+  final int proteinDaysHit;
+  final int? averageKcal;
+  final int? proteinTarget;
 
   int get days => dayTypes.length;
   bool get isEmpty => days == 0;
@@ -72,6 +84,8 @@ class WeekStats {
     required List<LogEntry> entries,
     required List<SavedSet> cameraSets,
     required DateTime weekStart,
+    List<FoodLogEntry> food = const [],
+    int? proteinTarget,
   }) {
     final end = DateTime(weekStart.year, weekStart.month, weekStart.day + 7);
     final prevStart = DateTime(weekStart.year, weekStart.month, weekStart.day - 7);
@@ -132,6 +146,11 @@ class WeekStats {
     final sets = weeklySets(events, weekStart);
     final period = PeriodSummary.of(activity, ActivityRange.week, weekStart);
     final scored = [for (final s in weekCamera) ?s.formScore];
+    final foodByDay = <DateTime, List<FoodLogEntry>>{};
+    for (final e in food) {
+      final d = dietDayOf(e.at);
+      if (inWeek(d)) foodByDay.putIfAbsent(d, () => []).add(e);
+    }
 
     return WeekStats(
       weekStart: weekStart,
@@ -145,6 +164,15 @@ class WeekStats {
       cameraReps: weekCamera.fold(0, (t, s) => t + s.fullReps),
       averageForm: scored.isEmpty ? null : (scored.reduce((a, b) => a + b) / scored.length).round(),
       fatigueSets: weekCamera.where((s) => s.fatigueWarned).length,
+      foodDays: foodByDay.length,
+      proteinDaysHit: proteinTarget == null
+          ? 0
+          : foodByDay.values.where((d) => Totals.of(d).protein >= proteinTarget).length,
+      averageKcal: foodByDay.isEmpty
+          ? null
+          : (foodByDay.values.fold(0.0, (t, d) => t + Totals.of(d).kcal) / foodByDay.length)
+                .round(),
+      proteinTarget: proteinTarget,
     );
   }
 
@@ -197,6 +225,10 @@ class WeekStats {
     if (records.isNotEmpty) 'records': records.take(3).toList(),
     'camera_form_score': ?averageForm,
     'focus_next_week': focusNextWeek,
+    if (foodDays > 0 && proteinTarget != null)
+      'diet':
+          'protein target ($proteinTarget g) reached on $proteinDaysHit of $foodDays days '
+          'with food logged; average $averageKcal kcal on those days',
   };
 
   /// A plain report, used when the coach on the PC can't be reached.
@@ -269,8 +301,10 @@ Future<WeeklyReport> writeWeeklyReport(WeekStats stats, {CoachAi? ai}) async {
           'sentences each, about 80 words in total, friendly and plain, no headings or lists: '
           '1) the week: days trained, total sets and the change from last week if given; '
           '2) what went well: the records, and the camera form score only if it is in the '
-          'FACTS; 3) next week: suggest training the muscles in focus_next_week more, using '
-          'the note in brackets. Do not suggest numbers of sets.',
+          'FACTS, and the diet line if it is in the FACTS; 3) next week: suggest training the '
+          'muscles in focus_next_week more, using the note in brackets, and if the diet line '
+          'shows protein was missed on most days, one short tip to eat more protein. Do not '
+          'suggest numbers of sets.',
       prompt: 'FACTS:\n${const JsonEncoder.withIndent(' ').convert(stats.promptFacts())}',
       temperature: 0.1,
     );

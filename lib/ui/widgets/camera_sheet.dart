@@ -69,8 +69,8 @@ Future<void> showCameraSheet(BuildContext context, {required VoidCallback onDone
                 Container(
                   width: 52,
                   height: 52,
-                  decoration: const BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
-                  child: const Icon(Icons.auto_awesome_rounded, color: Palette.onAccent),
+                  decoration: BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
+                  child: Icon(Icons.auto_awesome_rounded, color: Palette.onAccent),
                 ),
                 const SizedBox(width: Space.m),
                 Expanded(
@@ -88,7 +88,7 @@ Future<void> showCameraSheet(BuildContext context, {required VoidCallback onDone
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: Palette.rule),
+                Icon(Icons.chevron_right_rounded, color: Palette.rule),
               ],
             ),
           ),
@@ -130,7 +130,7 @@ class _CameraExerciseRow extends StatelessWidget {
           Container(
             width: 44,
             height: 44,
-            decoration: const BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
             child: Icon(
               spec.equipment == Equipment.dumbbells
                   ? Icons.fitness_center_rounded

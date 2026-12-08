@@ -159,7 +159,7 @@ class RestTimerBar extends StatelessWidget {
                   IconButton(
                     onPressed: timer.stop,
                     tooltip: 'Skip rest',
-                    icon: const Icon(Icons.skip_next_rounded, color: Palette.chalk),
+                    icon: Icon(Icons.skip_next_rounded, color: Palette.chalk),
                   ),
                 ],
               ),

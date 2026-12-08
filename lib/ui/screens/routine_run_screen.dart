@@ -240,7 +240,7 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
                 child: Center(
                   child: Row(
                     children: [
-                      const Icon(Icons.timer_outlined, size: 18, color: Palette.graphite),
+                      Icon(Icons.timer_outlined, size: 18, color: Palette.graphite),
                       const SizedBox(width: 4),
                       Text(_elapsed, style: AppType.bodyStrong),
                     ],
@@ -331,10 +331,7 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
                           width: 28,
                           height: 28,
                           alignment: Alignment.center,
-                          decoration: const BoxDecoration(
-                            color: Palette.inset,
-                            shape: BoxShape.circle,
-                          ),
+                          decoration: BoxDecoration(color: Palette.inset, shape: BoxShape.circle),
                           child: Text(
                             '${i + 1}',
                             style: AppType.small.copyWith(color: Palette.slate),
@@ -371,8 +368,8 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
           child: Container(
             width: 72,
             height: 72,
-            decoration: const BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
-            child: const Icon(Icons.check_rounded, color: Palette.onAccent, size: 40),
+            decoration: BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
+            child: Icon(Icons.check_rounded, color: Palette.onAccent, size: 40),
           ),
         ),
         const SizedBox(height: Space.l),

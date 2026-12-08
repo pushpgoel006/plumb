@@ -152,7 +152,7 @@ class _CoachChatScreenState extends State<CoachChatScreen> {
                   label: Text(_suggestions[i], style: AppType.small.copyWith(color: Palette.slate)),
                   onPressed: () => _send(_suggestions[i]),
                   backgroundColor: Palette.surface,
-                  side: const BorderSide(color: Palette.rule),
+                  side: BorderSide(color: Palette.rule),
                   shape: const StadiumBorder(),
                 ),
               ),
@@ -257,7 +257,7 @@ class _ThinkingBubble extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox.square(
+            SizedBox.square(
               dimension: 16,
               child: CircularProgressIndicator(strokeWidth: 2, color: Palette.accent),
             ),
@@ -283,7 +283,7 @@ class _ErrorBubble extends StatelessWidget {
       decoration: BoxDecoration(
         color: Palette.surface,
         borderRadius: BorderRadius.circular(Radii.inner),
-        border: const Border(left: BorderSide(color: Palette.fault, width: 4)),
+        border: Border(left: BorderSide(color: Palette.fault, width: 4)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

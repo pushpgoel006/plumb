@@ -181,7 +181,7 @@ class _MuscleSheet extends StatelessWidget {
                   : '${e.equipment.label}. Logged ${used[e.id]} ${used[e.id] == 1 ? 'time' : 'times'}',
               style: AppType.small,
             ),
-            trailing: const Icon(Icons.chevron_right_rounded, color: Palette.graphite),
+            trailing: Icon(Icons.chevron_right_rounded, color: Palette.graphite),
             onTap: () => Navigator.of(
               context,
             ).push(MaterialPageRoute<void>(builder: (_) => ExerciseDetailScreen(exercise: e))),
@@ -268,9 +268,7 @@ class _WeekBars extends StatelessWidget {
                               ),
                             ),
                           Container(
-                            height: values[i] == 0
-                                ? 3
-                                : (h - y(values[i])).clamp(3.0, h),
+                            height: values[i] == 0 ? 3 : (h - y(values[i])).clamp(3.0, h),
                             margin: const EdgeInsets.symmetric(horizontal: 5),
                             decoration: BoxDecoration(
                               color: i == weeks.length - 1

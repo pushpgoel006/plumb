@@ -116,7 +116,10 @@ void main() {
     });
 
     test('covers each muscle of the day without piling on one', () {
-      final events = [ev('squat', const Duration(days: 2), 5), ev('bench_press', const Duration(days: 2), 5)];
+      final events = [
+        ev('squat', const Duration(days: 2), 5),
+        ev('bench_press', const Duration(days: 2), 5),
+      ];
       final s = suggestTraining(recovery: RecoveryMap.compute(events, now), events: events);
       expect(s.split, DaySplit.pull);
       expect(s.exercises.any((e) => e.primary.first == MuscleGroup.biceps), isTrue);
@@ -125,11 +128,17 @@ void main() {
     });
 
     test('picks a matching routine', () {
-      final events = [ev('squat', const Duration(days: 2), 5), ev('bench_press', const Duration(days: 2), 5)];
+      final events = [
+        ev('squat', const Duration(days: 2), 5),
+        ev('bench_press', const Duration(days: 2), 5),
+      ];
       const pull = Routine(
         id: 7,
         name: 'Back',
-        items: [RoutineItem(exerciseId: 'barbell_row'), RoutineItem(exerciseId: 'lat_pulldown')],
+        items: [
+          RoutineItem(exerciseId: 'barbell_row'),
+          RoutineItem(exerciseId: 'lat_pulldown'),
+        ],
       );
       final s = suggestTraining(
         recovery: RecoveryMap.compute(events, now),
@@ -142,8 +151,20 @@ void main() {
 
     test('rest when everything is worked', () {
       final events = [
-        for (final id in ['bench_press', 'barbell_row', 'squat', 'romanian_deadlift', 'barbell_curl',
-          'overhead_press', 'crunch', 'standing_calf_raise', 'skull_crusher', 'barbell_shrug', 'plank', 'lying_leg_curl'])
+        for (final id in [
+          'bench_press',
+          'barbell_row',
+          'squat',
+          'romanian_deadlift',
+          'barbell_curl',
+          'overhead_press',
+          'crunch',
+          'standing_calf_raise',
+          'skull_crusher',
+          'barbell_shrug',
+          'plank',
+          'lying_leg_curl',
+        ])
           if (gymExerciseById(id) != null) ev(id, const Duration(hours: 3), 8),
       ];
       final s = suggestTraining(recovery: RecoveryMap.compute(events, now), events: events);

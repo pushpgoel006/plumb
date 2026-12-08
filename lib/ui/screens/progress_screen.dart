@@ -9,6 +9,7 @@ import '../../gym/activity.dart';
 import '../../gym/day_classifier.dart';
 import '../../gym/muscles.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
 import '../widgets/dashboard_charts.dart';
 import '../widgets/anatomy_model.dart';
@@ -247,7 +248,12 @@ class _ProgressScreenState extends State<ProgressScreen> with AutomaticKeepAlive
         return ListView(
           padding: const EdgeInsets.fromLTRB(Space.gutter, Space.xl, Space.gutter, navClearance),
           children: [
-            Text('Progress', style: AppType.display),
+            Row(
+              children: [
+                Expanded(child: Text('Progress', style: AppType.display)),
+                const ThemeToggleButton(),
+              ],
+            ),
             const SizedBox(height: Space.l),
             _SectionSwitch(
               value: _section,
@@ -879,7 +885,7 @@ class _PeriodCard extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const Icon(Icons.chevron_right_rounded, color: Palette.graphite),
+                      Icon(Icons.chevron_right_rounded, color: Palette.graphite),
                     ],
                   ),
                 ),
@@ -898,7 +904,7 @@ class _ItemIcon extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: 36,
     height: 36,
-    decoration: const BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
+    decoration: BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
     child: Icon(
       camera ? Icons.videocam_outlined : Icons.fitness_center_rounded,
       size: 18,
@@ -951,7 +957,7 @@ class _ExercisePicker extends StatelessWidget {
             Container(
               width: 40,
               height: 40,
-              decoration: const BoxDecoration(color: Palette.slate, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: Palette.slate, shape: BoxShape.circle),
               child: Icon(
                 value == null ? Icons.apps_rounded : Icons.videocam_outlined,
                 size: 19,
@@ -960,7 +966,7 @@ class _ExercisePicker extends StatelessWidget {
             ),
             const SizedBox(width: Space.m),
             Expanded(child: Text(value?.name ?? 'All camera exercises', style: AppType.bodyStrong)),
-            const Icon(Icons.keyboard_arrow_down_rounded, color: Palette.slate),
+            Icon(Icons.keyboard_arrow_down_rounded, color: Palette.slate),
           ],
         ),
       ),
@@ -983,7 +989,7 @@ class _ExercisePicker extends StatelessWidget {
               ],
             ),
           ),
-          if (selected) const Icon(Icons.check_rounded, color: Palette.accent, size: 20),
+          if (selected) Icon(Icons.check_rounded, color: Palette.accent, size: 20),
         ],
       ),
     );
@@ -1331,7 +1337,7 @@ class _StrengthRow extends StatelessWidget {
               ),
             ),
           ),
-          const Icon(Icons.chevron_right_rounded, color: Palette.graphite),
+          Icon(Icons.chevron_right_rounded, color: Palette.graphite),
         ],
       ),
     );

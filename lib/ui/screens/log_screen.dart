@@ -7,6 +7,7 @@ import '../../gym/activity.dart';
 import '../../gym/day_classifier.dart';
 import '../../gym/gym_catalog.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
 import '../../gym/strength.dart';
 import '../widgets/log_sheet.dart';
@@ -224,6 +225,8 @@ class _LogScreenState extends State<LogScreen> {
                       ],
                     ),
                   ),
+                  const ThemeToggleButton(),
+                  const SizedBox(width: Space.s),
                   IconButton(
                     onPressed: () async {
                       await Navigator.of(
@@ -329,8 +332,8 @@ class _TodayCard extends StatelessWidget {
             Container(
               width: 44,
               height: 44,
-              decoration: const BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
-              child: const Icon(Icons.edit_note_rounded, color: Palette.onAccent),
+              decoration: BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
+              child: Icon(Icons.edit_note_rounded, color: Palette.onAccent),
             ),
             const SizedBox(width: Space.m),
             Expanded(
@@ -368,7 +371,7 @@ class _TodayCard extends StatelessWidget {
                     width: 8,
                     height: 8,
                     margin: const EdgeInsets.only(right: Space.m),
-                    decoration: const BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
+                    decoration: BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
                   ),
                   Expanded(
                     child: InkWell(
@@ -424,7 +427,7 @@ class _SearchField extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.search_rounded, color: Palette.graphite),
+          Icon(Icons.search_rounded, color: Palette.graphite),
           const SizedBox(width: Space.s),
           Expanded(
             child: TextField(
@@ -582,7 +585,7 @@ class _ExerciseGroup extends StatelessWidget {
                     AnimatedRotation(
                       turns: open ? 0.5 : 0,
                       duration: Motion.quick,
-                      child: const Icon(Icons.expand_more_rounded, color: Palette.graphite),
+                      child: Icon(Icons.expand_more_rounded, color: Palette.graphite),
                     ),
                   ],
                 ),
@@ -598,7 +601,7 @@ class _ExerciseGroup extends StatelessWidget {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Divider(height: 1, color: Palette.rule),
+                      Divider(height: 1, color: Palette.rule),
                       if (top.isNotEmpty) ...[label('Yours'), rows(top)],
                       if (recommended.isNotEmpty) ...[label('Recommended'), rows(recommended)],
                       if (rest.isNotEmpty) ...[
@@ -668,13 +671,13 @@ class _ExerciseRow extends StatelessWidget {
               IconButton(
                 onPressed: onCamera,
                 tooltip: 'Count with the camera',
-                icon: const Icon(Icons.videocam_outlined, color: Palette.accent, size: 22),
+                icon: Icon(Icons.videocam_outlined, color: Palette.accent, size: 22),
               ),
             Container(
               width: 36,
               height: 36,
-              decoration: const BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
-              child: const Icon(Icons.add_rounded, color: Palette.slate, size: 20),
+              decoration: BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
+              child: Icon(Icons.add_rounded, color: Palette.slate, size: 20),
             ),
           ],
         ),
@@ -728,8 +731,8 @@ class _RoutinesSection extends StatelessWidget {
                 Container(
                   width: 44,
                   height: 44,
-                  decoration: const BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
-                  child: const Icon(Icons.playlist_add_rounded, color: Palette.slate),
+                  decoration: BoxDecoration(color: Palette.chalk, shape: BoxShape.circle),
+                  child: Icon(Icons.playlist_add_rounded, color: Palette.slate),
                 ),
                 const SizedBox(width: Space.m),
                 Expanded(
@@ -798,7 +801,7 @@ class _RoutineCard extends StatelessWidget {
                     Flexible(child: Text(routine.name, style: AppType.heading)),
                     if (routine.source == 'ai') ...[
                       const SizedBox(width: Space.s),
-                      const Icon(Icons.auto_awesome_rounded, size: 16, color: Palette.accent),
+                      Icon(Icons.auto_awesome_rounded, size: 16, color: Palette.accent),
                     ],
                   ],
                 ),

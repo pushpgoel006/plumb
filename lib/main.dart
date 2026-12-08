@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'app.dart';
 import 'data/units.dart';
 import 'data/workout_store.dart';
+import 'diet/targets.dart';
+import 'theme/theme_mode.dart';
 import 'ui/widgets/rest_timer.dart';
 
 Future<void> main() async {
@@ -13,5 +15,7 @@ Future<void> main() async {
   final store = await WorkoutStore.open();
   await loadWeightUnit();
   await loadRestSeconds();
+  await loadDietProfile();
+  await loadThemeMode();
   runApp(AppScope(store: store, child: const PlumbApp()));
 }

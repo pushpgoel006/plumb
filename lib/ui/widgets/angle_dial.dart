@@ -43,8 +43,8 @@ class AngleDial extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(readout, style: AppType.figure.copyWith(color: Palette.chalk)),
-                Text(label, style: AppType.small.copyWith(color: Palette.rule)),
+                Text(readout, style: AppType.figure.copyWith(color: Fixed.chalk)),
+                Text(label, style: AppType.small.copyWith(color: Fixed.rule)),
               ],
             ),
           ),
@@ -76,13 +76,13 @@ class _DialPainter extends CustomPainter {
     final track = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
-      ..color = Palette.graphite;
+      ..color = Fixed.graphite;
     canvas.drawArc(rect, math.pi, math.pi, false, track);
 
     // Target zone: from `target` to 0° when the joint closes, or to 180° when it opens.
     final from = _theta(_closes ? target : 180);
     final to = _theta(_closes ? 0 : target);
-    canvas.drawArc(rect, from, to - from, false, track..color = Palette.accent);
+    canvas.drawArc(rect, from, to - from, false, track..color = Fixed.accent);
 
     // Tick at `start`.
     final t = _theta(start);
@@ -91,7 +91,7 @@ class _DialPainter extends CustomPainter {
       center + dir * (radius - stroke),
       center + dir * (radius + stroke / 2),
       Paint()
-        ..color = Palette.chalk
+        ..color = Fixed.chalk
         ..strokeWidth = Stroke.bold,
     );
 
@@ -104,7 +104,7 @@ class _DialPainter extends CustomPainter {
       center + nd * (radius * 0.45),
       center + nd * (radius + stroke / 2),
       Paint()
-        ..color = inZone ? Palette.accent : Palette.chalk
+        ..color = inZone ? Fixed.accent : Fixed.chalk
         ..strokeWidth = 4
         ..strokeCap = StrokeCap.round,
     );

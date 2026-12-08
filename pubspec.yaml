@@ -36,3 +36,6 @@ flutter:
     # Anatomy model: Innerscene "Full-body muscular system, superficial layer",
     # public domain (CC0 1.0). Reworked: one material per muscle group, grey textures.
     - assets/models/muscles.glb
+    # Food list (calories and protein): Indian Nutrient Databank and USDA FoodData
+    # Central. Built by tool/food/build_foods.py; sources in assets/food/SOURCES.md.
+    - assets/food/foods.json

@@ -138,7 +138,7 @@ class _PlanGeneratorScreenState extends State<PlanGeneratorScreen> {
           FilledButton.icon(
             onPressed: _working || _equipment.isEmpty ? null : _make,
             icon: _working
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2, color: Palette.onAccent),

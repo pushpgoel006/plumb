@@ -2,42 +2,72 @@ import 'package:flutter/material.dart';
 
 /// Design tokens. Every colour, size, radius and shadow in the app comes from here.
 ///
-/// The look: soft light-grey surfaces, white rounded cards that float on
-/// gentle shadows, near-black type, and one warm orange accent used for the
-/// thing that matters on each screen.
+/// Light: soft light-grey surfaces, white rounded cards that float on gentle
+/// shadows, near-black type, and one warm orange accent.
+/// Dark (warm tones): soft black background, warm beige type, muted coral as
+/// the accent, golden yellow as the second accent, burnt orange for presses.
+///
+/// [Palette] follows the current mode; [Fixed] never changes, for the camera
+/// and 3D stages that are dark in both modes.
 abstract final class Palette {
+  /// True in dark mode. Set by the theme before the app is built.
+  static bool dark = false;
+
   /// App background.
-  static const chalk = Color(0xFFECECEC);
+  static Color get chalk => dark ? const Color(0xFF1C1C1C) : Fixed.chalk;
 
   /// Cards and raised surfaces.
-  static const surface = Color(0xFFF8F8F8);
+  static Color get surface => dark ? const Color(0xFF2A2725) : Fixed.surface;
 
-  /// Recessed panels inside the background (the rings panel on the dashboard).
-  static const inset = Color(0xFFE2E2E2);
+  /// Recessed panels inside the background.
+  static Color get inset => dark ? const Color(0xFF353130) : Fixed.inset;
 
-  /// Ink: text, dark surfaces (live camera screen, navigation bar).
-  static const slate = Color(0xFF1C1C1E);
+  /// Ink: text, and the "inverted" surfaces (dark in light mode, beige in dark).
+  static Color get slate => dark ? const Color(0xFFF5E8D8) : Fixed.slate;
 
-  /// Panels on dark surfaces.
-  static const slateRaised = Color(0xFF3A3A3C);
+  /// Panels on inverted surfaces.
+  static Color get slateRaised => dark ? const Color(0xFFE2D3C0) : Fixed.slateRaised;
 
   /// Secondary text and inactive marks.
-  static const graphite = Color(0xFF7C7C80);
+  static Color get graphite => dark ? const Color(0xFFB8AA99) : Fixed.graphite;
 
   /// Hairlines, inactive bars, short reps.
-  static const rule = Color(0xFFD2D2D4);
+  static Color get rule => dark ? const Color(0xFF4A4541) : Fixed.rule;
 
-  /// The one accent: warm orange.
-  static const accent = Color(0xFFE5603B);
+  /// The accent: warm orange in light mode, muted coral in dark.
+  static Color get accent => dark ? const Color(0xFFFF6F61) : Fixed.accent;
 
-  /// Lighter tints of the accent, for chart segments after the first.
-  static const accentSoft = Color(0xFFF09A7E);
-  static const accentPale = Color(0xFFF6C7B6);
+  /// Lighter (in dark mode, dimmer) tints of the accent, for chart steps.
+  static Color get accentSoft => dark ? const Color(0xFFB8574E) : Fixed.accentSoft;
+  static Color get accentPale => dark ? const Color(0xFF5E332E) : Fixed.accentPale;
+
+  /// Second accent: golden yellow in dark mode, amber in light.
+  static Color get accent2 => dark ? const Color(0xFFDAA520) : const Color(0xFFE39B2D);
+
+  /// Pressed and hovered states: burnt orange.
+  static Color get press => dark ? const Color(0xFFFF4500) : Fixed.accent;
 
   /// Text and icons on the accent.
-  static const onAccent = Color(0xFFFFFFFF);
+  static Color get onAccent => dark ? const Color(0xFF1C1C1C) : Fixed.onAccent;
 
-  /// Form faults on the live screen and summary.
+  /// Form faults and warnings.
+  static Color get fault => dark ? const Color(0xFFFF4500) : Fixed.fault;
+}
+
+/// The light-mode colours as constants, for the parts that look the same in
+/// both modes: the live camera screen, the 3D demo stage and the skeleton.
+abstract final class Fixed {
+  static const chalk = Color(0xFFECECEC);
+  static const surface = Color(0xFFF8F8F8);
+  static const inset = Color(0xFFE2E2E2);
+  static const slate = Color(0xFF1C1C1E);
+  static const slateRaised = Color(0xFF3A3A3C);
+  static const graphite = Color(0xFF7C7C80);
+  static const rule = Color(0xFFD2D2D4);
+  static const accent = Color(0xFFE5603B);
+  static const accentSoft = Color(0xFFF09A7E);
+  static const accentPale = Color(0xFFF6C7B6);
+  static const onAccent = Color(0xFFFFFFFF);
   static const fault = Color(0xFFC62F2F);
 }
 
@@ -74,16 +104,18 @@ abstract final class Stroke {
 }
 
 abstract final class Shadows {
-  /// The soft float under cards.
-  static const card = [
-    BoxShadow(color: Color(0x14000000), blurRadius: 24, offset: Offset(0, 10)),
-    BoxShadow(color: Color(0xCCFFFFFF), blurRadius: 2, offset: Offset(0, -1)),
-  ];
+  /// The soft float under cards. In dark mode a deeper shadow and no light rim.
+  static List<BoxShadow> get card => Palette.dark
+      ? const [BoxShadow(color: Color(0x73000000), blurRadius: 24, offset: Offset(0, 10))]
+      : const [
+          BoxShadow(color: Color(0x14000000), blurRadius: 24, offset: Offset(0, 10)),
+          BoxShadow(color: Color(0xCCFFFFFF), blurRadius: 2, offset: Offset(0, -1)),
+        ];
 
   /// Stronger, for the floating navigation bar and the accent card.
-  static const lifted = [
-    BoxShadow(color: Color(0x2E000000), blurRadius: 30, offset: Offset(0, 14)),
-  ];
+  static List<BoxShadow> get lifted => Palette.dark
+      ? const [BoxShadow(color: Color(0x99000000), blurRadius: 30, offset: Offset(0, 14))]
+      : const [BoxShadow(color: Color(0x2E000000), blurRadius: 30, offset: Offset(0, 14))];
 }
 
 abstract final class Motion {

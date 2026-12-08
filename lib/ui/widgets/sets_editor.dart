@@ -294,7 +294,7 @@ class _NumberField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(Radii.inner),
-          borderSide: const BorderSide(color: Palette.accent, width: 2),
+          borderSide: BorderSide(color: Palette.accent, width: 2),
         ),
       ),
     );

@@ -9,24 +9,32 @@ class SoftCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(Space.l + 2),
-    this.color = Palette.surface,
+    this.color,
     this.radius = Radii.card,
-    this.shadow = Shadows.card,
+    this.shadow,
     this.onTap,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
-  final Color color;
+
+  /// Defaults to [Palette.surface].
+  final Color? color;
   final double radius;
-  final List<BoxShadow> shadow;
+
+  /// Defaults to [Shadows.card].
+  final List<BoxShadow>? shadow;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final shape = BorderRadius.circular(radius);
     return DecoratedBox(
-      decoration: BoxDecoration(color: color, borderRadius: shape, boxShadow: shadow),
+      decoration: BoxDecoration(
+        color: color ?? Palette.surface,
+        borderRadius: shape,
+        boxShadow: shadow ?? Shadows.card,
+      ),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(

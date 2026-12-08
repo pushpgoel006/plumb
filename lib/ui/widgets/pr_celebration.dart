@@ -122,7 +122,7 @@ class _Piece {
       drift = (r.nextDouble() - 0.5) * 0.35,
       spin = (r.nextDouble() - 0.5) * 14,
       size = 6 + r.nextDouble() * 7,
-      color = const [
+      color = [
         Palette.accent,
         Color(0xFFFFC23D),
         Color(0xFF2E2E30),

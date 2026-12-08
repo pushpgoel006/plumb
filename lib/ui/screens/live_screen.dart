@@ -210,7 +210,7 @@ class _LiveScreenState extends State<LiveScreen> {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        backgroundColor: Palette.slate,
+        backgroundColor: Fixed.slate,
         body: Column(
           children: [
             Expanded(
@@ -268,8 +268,8 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const iconStyle = ButtonStyle(
-      backgroundColor: WidgetStatePropertyAll(Palette.slate),
-      foregroundColor: WidgetStatePropertyAll(Palette.chalk),
+      backgroundColor: WidgetStatePropertyAll(Fixed.slate),
+      foregroundColor: WidgetStatePropertyAll(Fixed.chalk),
     );
     return Padding(
       padding: const EdgeInsets.all(Space.s),
@@ -283,7 +283,7 @@ class _TopBar extends StatelessWidget {
           ),
           const SizedBox(width: Space.s),
           Expanded(
-            child: Text(title, style: AppType.heading.copyWith(color: Palette.chalk)),
+            child: Text(title, style: AppType.heading.copyWith(color: Fixed.chalk)),
           ),
           IconButton(
             onPressed: onFlip,
@@ -311,10 +311,10 @@ class _CueBanner extends StatelessWidget {
         liveRegion: true,
         child: Container(
           decoration: BoxDecoration(
-            color: Palette.chalk,
+            color: Fixed.chalk,
             borderRadius: BorderRadius.circular(Radii.control),
             border: Border(
-              left: BorderSide(color: isFault ? Palette.fault : Palette.graphite, width: 6),
+              left: BorderSide(color: isFault ? Fixed.fault : Fixed.graphite, width: 6),
             ),
           ),
           padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
@@ -346,7 +346,7 @@ class _ControlPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: Palette.slate,
+      color: Fixed.slate,
       child: SafeArea(
         top: false,
         child: Padding(
@@ -364,11 +364,11 @@ class _ControlPanel extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('$full', style: AppType.counter.copyWith(color: Palette.chalk)),
+                          Text('$full', style: AppType.counter.copyWith(color: Fixed.chalk)),
                           const SizedBox(height: Space.s),
                           Text(
                             short == 0 ? 'reps' : 'reps, $short short',
-                            style: AppType.body.copyWith(color: Palette.rule),
+                            style: AppType.body.copyWith(color: Fixed.rule),
                           ),
                         ],
                       ),
@@ -389,7 +389,7 @@ class _ControlPanel extends StatelessWidget {
                         child: SizedBox(
                           width: 40,
                           height: 40,
-                          child: CircularProgressIndicator(color: Palette.accent, strokeWidth: 3),
+                          child: CircularProgressIndicator(color: Fixed.accent, strokeWidth: 3),
                         ),
                       ),
                     ),

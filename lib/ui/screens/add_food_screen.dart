@@ -1,0 +1,558 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../app.dart';
+import '../../diet/diet_log.dart';
+import '../../diet/food_catalog.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/tokens.dart';
+import '../widgets/soft_card.dart';
+
+/// Search the food list and add foods to one meal. Stays open so several
+/// foods can be added; pops true if anything was added.
+class AddFoodScreen extends StatefulWidget {
+  const AddFoodScreen({super.key, required this.meal, required this.day});
+
+  final Meal meal;
+
+  /// The day being logged (midnight).
+  final DateTime day;
+
+  @override
+  State<AddFoodScreen> createState() => _AddFoodScreenState();
+}
+
+class _AddFoodScreenState extends State<AddFoodScreen> {
+  final _query = TextEditingController();
+  FoodCatalog? _catalog;
+  Map<String, int> _usage = const {};
+  List<FoodItem> _custom = const [];
+  List<FoodLogEntry> _recent = const [];
+  List<SavedMeal> _saved = const [];
+  int _added = 0;
+  double _addedKcal = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_catalog == null) _load();
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final store = AppScope.storeOf(context);
+    final catalog = await FoodCatalog.load();
+    final usage = await store.foodUsage();
+    final custom = await store.customFoods();
+    final recent = await store.recentFoods();
+    final saved = await store.savedMeals();
+    if (!mounted) return;
+    setState(() {
+      _catalog = catalog;
+      _usage = usage;
+      _custom = custom;
+      _recent = recent;
+      _saved = saved;
+    });
+  }
+
+  /// Logged now when adding to today (the diet day, 4 AM to 4 AM), or at
+  /// midday when filling in another day.
+  DateTime get _at {
+    final d = widget.day;
+    return d == dietToday() ? DateTime.now() : DateTime(d.year, d.month, d.day, 12);
+  }
+
+  Future<void> _added1(FoodLogEntry e) async {
+    await AppScope.storeOf(context).addFood(e);
+    if (!mounted) return;
+    setState(() {
+      _added++;
+      _addedKcal += e.kcal;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Added ${e.name}: ${e.kcal.round()} kcal, ${_g(e.protein)} protein'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  Future<void> _pick(FoodItem food) async {
+    final entry = await showModalBottomSheet<FoodLogEntry>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Palette.chalk,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+      ),
+      builder: (_) => _PortionSheet(food: food, meal: widget.meal, at: _at),
+    );
+    if (entry != null) await _added1(entry);
+  }
+
+  /// Logs a recent entry again with the same amount.
+  Future<void> _again(FoodLogEntry e) => _added1(
+    FoodLogEntry(
+      at: _at,
+      meal: widget.meal,
+      foodId: e.foodId,
+      name: e.name,
+      amountText: e.amountText,
+      kcal: e.kcal,
+      protein: e.protein,
+    ),
+  );
+
+  Future<void> _addSaved(SavedMeal m) async {
+    for (final e in m.items) {
+      await AppScope.storeOf(context).addFood(e.copyWith(at: _at, meal: widget.meal));
+    }
+    if (!mounted) return;
+    setState(() {
+      _added += m.items.length;
+      _addedKcal += m.kcal;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Added ${m.name}: ${m.kcal.round()} kcal, ${_g(m.protein)} protein'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> _newFood() async {
+    final food = await showModalBottomSheet<FoodItem>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Palette.chalk,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+      ),
+      builder: (_) => _CustomFoodSheet(initialName: _query.text.trim()),
+    );
+    if (food == null || !mounted) return;
+    setState(() => _custom = [food, ..._custom]);
+    await _pick(food);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = _catalog;
+    final q = _query.text.trim();
+    final results = catalog?.search(q, usage: _usage, custom: _custom) ?? const <FoodItem>[];
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_added > 0);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text('Add to ${widget.meal.label.toLowerCase()}'),
+          actions: [
+            if (_added > 0)
+              Padding(
+                padding: const EdgeInsets.only(right: Space.s),
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text('Done ($_added, ${_addedKcal.round()} kcal)'),
+                ),
+              ),
+          ],
+        ),
+        body: catalog == null
+            ? Center(child: CircularProgressIndicator(color: Palette.accent))
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(Space.gutter, Space.s, Space.gutter, Space.xxl),
+                children: [
+                  TextField(
+                    controller: _query,
+                    autofocus: true,
+                    onChanged: (_) => setState(() {}),
+                    textInputAction: TextInputAction.search,
+                    style: AppType.body,
+                    decoration: InputDecoration(
+                      hintText: 'Search ${catalog.builtIn.length} foods: dal, roti, paneer…',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: q.isEmpty
+                          ? null
+                          : IconButton(
+                              onPressed: () => setState(_query.clear),
+                              icon: const Icon(Icons.close_rounded),
+                              tooltip: 'Clear',
+                            ),
+                      filled: true,
+                      fillColor: Palette.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(Radii.control),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  if (q.isEmpty && _saved.isNotEmpty) ...[
+                    _label('Saved meals'),
+                    for (final m in _saved)
+                      _Row(
+                        title: m.name,
+                        subtitle:
+                            '${m.items.length} foods · ${m.kcal.round()} kcal · '
+                            '${_g(m.protein)} protein',
+                        icon: Icons.bookmark_rounded,
+                        onTap: () => _addSaved(m),
+                      ),
+                  ],
+                  if (q.isEmpty && _recent.isNotEmpty) ...[
+                    _label('Recent · tap to add the same again'),
+                    for (final e in _recent)
+                      _Row(
+                        title: e.name,
+                        subtitle:
+                            '${e.amountText} · ${e.kcal.round()} kcal · ${_g(e.protein)} protein',
+                        icon: Icons.history_rounded,
+                        onTap: () => _again(e),
+                      ),
+                  ],
+                  _label(q.isEmpty ? 'Common foods' : '${results.length} found'),
+                  for (final f in results)
+                    _Row(
+                      title: f.name,
+                      subtitle:
+                          '${f.unitText} · ${f.kcal.round()} kcal · ${_g(f.protein)} protein'
+                          '${f.source == FoodSource.typical ? ' · typical values' : ''}',
+                      icon: f.source == FoodSource.yours ? Icons.person_rounded : null,
+                      onTap: () => _pick(f),
+                    ),
+                  const SizedBox(height: Space.l),
+                  OutlinedButton.icon(
+                    onPressed: _newFood,
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(q.isEmpty ? 'Add your own food' : 'Not here? Add "$q" yourself'),
+                  ),
+                  const SizedBox(height: Space.m),
+                  Text(
+                    'Food data: Indian Nutrient Databank (2024) and USDA FoodData Central. '
+                    'Indian dishes are logged by serving.',
+                    style: AppType.small.copyWith(fontSize: 11),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  static Widget _label(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(Space.xs, Space.l, 0, Space.s),
+    child: Text(
+      text.toUpperCase(),
+      style: AppType.small.copyWith(
+        fontSize: 11,
+        letterSpacing: 0.8,
+        fontWeight: FontWeight.w700,
+        color: Palette.graphite,
+      ),
+    ),
+  );
+}
+
+String _g(double protein) =>
+    protein >= 10 ? '${protein.round()} g' : '${protein.toStringAsFixed(1)} g';
+
+class _Row extends StatelessWidget {
+  const _Row({required this.title, required this.subtitle, required this.onTap, this.icon});
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.s),
+      child: SoftCard(
+        onTap: onTap,
+        radius: Radii.inner,
+        padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.m),
+        child: Row(
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 18, color: Palette.accent),
+              const SizedBox(width: Space.m),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: AppType.bodyStrong),
+                  Text(subtitle, style: AppType.small.copyWith(fontSize: 12)),
+                ],
+              ),
+            ),
+            Icon(Icons.add_circle_outline_rounded, color: Palette.graphite),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// How much: servings (½ steps) or grams when the food has a weight.
+class _PortionSheet extends StatefulWidget {
+  const _PortionSheet({required this.food, required this.meal, required this.at});
+  final FoodItem food;
+  final Meal meal;
+  final DateTime at;
+
+  @override
+  State<_PortionSheet> createState() => _PortionSheetState();
+}
+
+class _PortionSheetState extends State<_PortionSheet> {
+  bool _grams = false;
+  late final _amount = TextEditingController(text: '1');
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  double? get _value {
+    final v = double.tryParse(_amount.text.trim().replaceAll(',', '.'));
+    return v == null || v <= 0 ? null : v;
+  }
+
+  void _step(int dir) {
+    final v = _value ?? 0;
+    final step = _grams ? 10.0 : 0.5;
+    final next = (v + dir * step).clamp(step, _grams ? 2000.0 : 20.0);
+    _amount.text = next == next.roundToDouble() ? '${next.round()}' : next.toStringAsFixed(1);
+    setState(() {});
+  }
+
+  void _setGrams(bool grams) {
+    if (grams == _grams) return;
+    final f = widget.food;
+    final v = _value ?? 1;
+    // Keep the same amount of food when switching.
+    if (grams) {
+      _amount.text = '${(v * f.grams!).round()}';
+    } else {
+      // Nearest half serving, at least half.
+      final servings = ((v / f.grams! * 2).round() / 2).clamp(0.5, 40.0);
+      _amount.text = servings == servings.roundToDouble()
+          ? '${servings.round()}'
+          : servings.toStringAsFixed(1);
+    }
+    setState(() => _grams = grams);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final f = widget.food;
+    final v = _value;
+    final entry = v == null
+        ? null
+        : FoodLogEntry.of(f, at: widget.at, meal: widget.meal, amount: v, grams: _grams ? v : null);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Space.gutter, Space.l, Space.gutter, Space.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(f.name, style: AppType.title),
+            const SizedBox(height: Space.xs),
+            Text(
+              '${f.unitText}: ${f.kcal.round()} kcal, ${_g(f.protein)} protein. ${f.source.label}.',
+              style: AppType.small,
+            ),
+            const SizedBox(height: Space.l),
+            if (f.byGrams) ...[
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    label: Text(f.unitText.replaceFirst(RegExp(r'^1 '), '')),
+                  ),
+                  const ButtonSegment(value: true, label: Text('Grams')),
+                ],
+                selected: {_grams},
+                showSelectedIcon: false,
+                onSelectionChanged: (s) => _setGrams(s.single),
+              ),
+              const SizedBox(height: Space.m),
+            ],
+            Row(
+              children: [
+                IconButton.filledTonal(
+                  onPressed: () => _step(-1),
+                  icon: const Icon(Icons.remove_rounded),
+                  tooltip: 'Less',
+                ),
+                const SizedBox(width: Space.m),
+                Expanded(
+                  child: TextField(
+                    controller: _amount,
+                    onChanged: (_) => setState(() {}),
+                    textAlign: TextAlign.center,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                      LengthLimitingTextInputFormatter(6),
+                    ],
+                    style: AppType.figure,
+                    decoration: InputDecoration(
+                      suffixText: _grams ? 'g' : f.unitText.replaceFirst(RegExp(r'^1 '), ''),
+                      filled: true,
+                      fillColor: Palette.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(Radii.inner),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: Space.m),
+                IconButton.filledTonal(
+                  onPressed: () => _step(1),
+                  icon: const Icon(Icons.add_rounded),
+                  tooltip: 'More',
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.l),
+            Text(
+              entry == null
+                  ? 'Enter an amount.'
+                  : '${entry.kcal.round()} kcal  ·  ${_g(entry.protein)} protein',
+              textAlign: TextAlign.center,
+              style: AppType.heading,
+            ),
+            const SizedBox(height: Space.l),
+            FilledButton(
+              onPressed: entry == null ? null : () => Navigator.of(context).pop(entry),
+              child: Text('Add to ${widget.meal.label.toLowerCase()}'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A food that isn't in the list, from its pack label.
+class _CustomFoodSheet extends StatefulWidget {
+  const _CustomFoodSheet({required this.initialName});
+  final String initialName;
+
+  @override
+  State<_CustomFoodSheet> createState() => _CustomFoodSheetState();
+}
+
+class _CustomFoodSheetState extends State<_CustomFoodSheet> {
+  late final _name = TextEditingController(text: widget.initialName);
+  final _unit = TextEditingController(text: '1 serving');
+  final _kcal = TextEditingController();
+  final _protein = TextEditingController();
+  final _grams = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _unit, _kcal, _protein, _grams]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  double? _n(TextEditingController c) => double.tryParse(c.text.trim().replaceAll(',', '.'));
+
+  bool get _valid =>
+      _name.text.trim().isNotEmpty &&
+      _unit.text.trim().isNotEmpty &&
+      (_n(_kcal) ?? -1) >= 0 &&
+      (_n(_protein) ?? -1) >= 0;
+
+  Future<void> _save() async {
+    if (!_valid || _saving) return;
+    setState(() => _saving = true);
+    final navigator = Navigator.of(context);
+    final unit = _unit.text.trim().replaceFirst(RegExp(r'^1\s+'), '');
+    final food = await AppScope.storeOf(context).addCustomFood(
+      name: _name.text.trim(),
+      unit: unit,
+      kcal: _n(_kcal)!,
+      protein: _n(_protein)!,
+      grams: _n(_grams),
+    );
+    navigator.pop(food);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget field(TextEditingController c, String label, {bool number = false}) => Padding(
+      padding: const EdgeInsets.only(bottom: Space.m),
+      child: TextField(
+        controller: c,
+        onChanged: (_) => setState(() {}),
+        keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : null,
+        textCapitalization: number ? TextCapitalization.none : TextCapitalization.sentences,
+        style: AppType.bodyStrong,
+        decoration: InputDecoration(
+          labelText: label,
+          filled: true,
+          fillColor: Palette.surface,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(Radii.inner),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Space.gutter, Space.l, Space.gutter, Space.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Add your own food', style: AppType.title),
+            const SizedBox(height: Space.xs),
+            Text('Copy the numbers from the pack label.', style: AppType.small),
+            const SizedBox(height: Space.l),
+            field(_name, 'Name, e.g. Amul high-protein lassi'),
+            field(_unit, 'Serving, e.g. 1 bottle, 1 scoop, 100 g'),
+            Row(
+              children: [
+                Expanded(child: field(_kcal, 'Calories (kcal)', number: true)),
+                const SizedBox(width: Space.m),
+                Expanded(child: field(_protein, 'Protein (g)', number: true)),
+              ],
+            ),
+            field(_grams, 'Serving weight in grams (optional)', number: true),
+            const SizedBox(height: Space.s),
+            FilledButton(
+              onPressed: _valid && !_saving ? _save : null,
+              child: const Text('Save food'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

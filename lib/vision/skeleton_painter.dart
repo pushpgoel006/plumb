@@ -45,11 +45,11 @@ class SkeletonPainter extends CustomPainter {
 
     final scale = size.shortestSide / 400;
     final quiet = Paint()
-      ..color = Palette.chalk.withValues(alpha: 0.7)
+      ..color = Fixed.chalk.withValues(alpha: 0.7)
       ..strokeWidth = 2.5 * scale
       ..strokeCap = StrokeCap.round;
     final loud = Paint()
-      ..color = Palette.accent
+      ..color = Fixed.accent
       ..strokeWidth = 6 * scale
       ..strokeCap = StrokeCap.round;
 
@@ -66,7 +66,7 @@ class SkeletonPainter extends CustomPainter {
       canvas.drawCircle(
         p,
         (lit ? 7 : 4) * scale,
-        Paint()..color = lit ? Palette.accent : Palette.chalk,
+        Paint()..color = lit ? Fixed.accent : Fixed.chalk,
       );
       if (lit) {
         canvas.drawCircle(
@@ -75,7 +75,7 @@ class SkeletonPainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2 * scale
-            ..color = Palette.slate,
+            ..color = Fixed.slate,
         );
       }
     }

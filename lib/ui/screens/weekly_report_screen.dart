@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../ai/coach_ai.dart';
 import '../../ai/weekly_report.dart';
 import '../../app.dart';
+import '../../diet/diet_log.dart';
+import '../../diet/targets.dart';
 import '../../data/workout_store.dart';
 import '../../gym/muscles.dart';
 import '../../gym/recovery.dart';
@@ -31,6 +33,8 @@ Future<WeekStats> loadWeekStats(WorkoutStore store, DateTime weekStart) async {
     entries: entries,
     cameraSets: camera,
     weekStart: weekStart,
+    food: await store.foodLog(since: dietDayRange(weekStart).$1, until: dietDayRange(end).$1),
+    proteinTarget: dietProfile.value == null ? null : DietTargets.of(dietProfile.value!).protein,
   );
 }
 
@@ -114,7 +118,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Weekly report')),
       body: stats == null
-          ? const Center(child: CircularProgressIndicator(color: Palette.accent))
+          ? Center(child: CircularProgressIndicator(color: Palette.accent))
           : ListView(
               padding: const EdgeInsets.fromLTRB(Space.gutter, Space.s, Space.gutter, Space.xxl),
               children: [
@@ -190,7 +194,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Padding(
+                                  Padding(
                                     padding: EdgeInsets.only(top: 3),
                                     child: Icon(
                                       Icons.emoji_events_rounded,
@@ -258,7 +262,7 @@ class _ReportCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.auto_awesome_rounded, size: 18, color: Palette.accent),
+              Icon(Icons.auto_awesome_rounded, size: 18, color: Palette.accent),
               const SizedBox(width: Space.s),
               Expanded(child: Text('Coach\'s report', style: AppType.heading)),
             ],
@@ -269,7 +273,7 @@ class _ReportCard extends StatelessWidget {
           else if (writing)
             Row(
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2, color: Palette.accent),

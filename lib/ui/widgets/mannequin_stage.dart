@@ -248,18 +248,12 @@ class _MannequinPainter extends CustomPainter {
 
     for (final (a, b, r) in _bones) {
       final lit = highlight?.hasBone(a, b) ?? false;
-      capsule(
-        skeleton[a],
-        skeleton[b],
-        r,
-        lit ? Palette.accent : Palette.chalk,
-        lit ? _tapeFar : _far,
-      );
+      capsule(skeleton[a], skeleton[b], r, lit ? Fixed.accent : Fixed.chalk, lit ? _tapeFar : _far);
     }
 
     // Head.
     final head = view(skeleton[MJ.head]);
-    final headColor = Color.lerp(Palette.chalk, _far, shade(head.z))!;
+    final headColor = Color.lerp(Fixed.chalk, _far, shade(head.z))!;
     items.add(
       _Item(head.z, (c) {
         c.drawCircle(
@@ -277,14 +271,14 @@ class _MannequinPainter extends CustomPainter {
         _Item(v.z + 0.001, (c) {
           final o = project(v);
           final r = 0.055 * scaleAt(v);
-          c.drawCircle(o, r, Paint()..color = Palette.accent);
+          c.drawCircle(o, r, Paint()..color = Fixed.accent);
           c.drawCircle(
             o,
             r,
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = math.max(1.5, r * 0.3)
-              ..color = Palette.slate,
+              ..color = Fixed.slate,
           );
         }),
       );
@@ -297,13 +291,13 @@ class _MannequinPainter extends CustomPainter {
         var h = Vec3.left - fa * Vec3.left.dot(fa);
         if (h.length < 0.3) h = Vec3.forward - fa * Vec3.forward.dot(fa);
         h = h.normalized;
-        capsule(w - h * 0.1, w + h * 0.1, 0.016, Palette.rule, _far);
+        capsule(w - h * 0.1, w + h * 0.1, 0.016, Fixed.rule, _far);
         for (final sign in [-1.0, 1.0]) {
           capsule(
             w + h * (sign * 0.09),
             w + h * (sign * 0.14),
             0.055,
-            Palette.graphite,
+            Fixed.graphite,
             const Color(0xFF3B474D),
           );
         }
@@ -316,16 +310,16 @@ class _MannequinPainter extends CustomPainter {
         Vec3(center.x - 0.75, Mannequin.barHeight, z),
         Vec3(center.x + 0.75, Mannequin.barHeight, z),
         0.02,
-        Palette.rule,
+        Fixed.rule,
         _far,
       );
     }
 
     const kinds = [
       (Color(0xFF3B474D), Color(0xFF283136)), // bench and seat pads
-      (Palette.rule, _far), // bar and frame
-      (Palette.graphite, Color(0xFF3B474D)), // plates
-      (Palette.rule, _far), // cable
+      (Fixed.rule, _far), // bar and frame
+      (Fixed.graphite, Color(0xFF3B474D)), // plates
+      (Fixed.rule, _far), // cable
     ];
     for (final (a, b, r, kind) in propSegments(motion, skeleton)) {
       capsule(a, b, r, kinds[kind].$1, kinds[kind].$2);
@@ -345,7 +339,7 @@ class _MannequinPainter extends CustomPainter {
   ) {
     const half = 1.4, step = 0.35;
     final grid = Paint()
-      ..color = Palette.graphite.withValues(alpha: 0.55)
+      ..color = Fixed.graphite.withValues(alpha: 0.55)
       ..strokeWidth = 1;
     for (var d = -half; d <= half + 1e-6; d += step) {
       canvas.drawLine(

@@ -158,7 +158,15 @@ void main() {
       expect(items[1].targetSets, 6);
       expect(items[2].targetReps, 10);
       expect(
-        parseDay(jsonEncode({'exercises': [{'id': 'bench_press'}]}), choices, req.goal),
+        parseDay(
+          jsonEncode({
+            'exercises': [
+              {'id': 'bench_press'},
+            ],
+          }),
+          choices,
+          req.goal,
+        ),
         isNull,
       );
       expect(parseDay('not json', choices, req.goal), isNull);

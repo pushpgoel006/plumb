@@ -77,8 +77,8 @@ class _WeeklyReportCardState extends State<WeeklyReportCard> {
               Container(
                 width: 44,
                 height: 44,
-                decoration: const BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
-                child: const Icon(Icons.article_outlined, color: Palette.onAccent, size: 22),
+                decoration: BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
+                child: Icon(Icons.article_outlined, color: Palette.onAccent, size: 22),
               ),
             ],
           ),

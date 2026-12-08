@@ -91,7 +91,7 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
                     minimumSize: const Size.fromHeight(52),
                     shape: const StadiumBorder(),
                     foregroundColor: Palette.slate,
-                    side: const BorderSide(color: Palette.rule),
+                    side: BorderSide(color: Palette.rule),
                   ),
                   icon: const Icon(Icons.threed_rotation),
                   label: const Text('Watch how to do it'),

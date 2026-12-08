@@ -143,7 +143,7 @@ class _LogSheetState extends State<_LogSheet> {
                     padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.s, Space.s),
                     child: Row(
                       children: [
-                        const Icon(Icons.history_rounded, size: 18, color: Palette.graphite),
+                        Icon(Icons.history_rounded, size: 18, color: Palette.graphite),
                         const SizedBox(width: Space.s),
                         Expanded(
                           child: Text(
@@ -160,7 +160,7 @@ class _LogSheetState extends State<_LogSheet> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const Icon(Icons.chevron_right_rounded, color: Palette.accent, size: 18),
+                        Icon(Icons.chevron_right_rounded, color: Palette.accent, size: 18),
                       ],
                     ),
                   ),

@@ -7,6 +7,8 @@ import '../engine/exercise.dart';
 import '../engine/exercises.dart';
 import '../gym/activity.dart';
 import '../gym/gym_catalog.dart';
+import '../diet/diet_log.dart';
+import '../diet/targets.dart';
 
 /// Builds the training data the AI coach is allowed to talk about: the days
 /// you trained and what you did on each (gym log and camera sets), your best
@@ -132,8 +134,50 @@ class TrainingSnapshot {
       });
     }
 
+    // Diet: targets, the last 7 days' totals and bodyweight.
+    final now = DateTime.now();
+    final today = dietDayOf(now);
+    final profile = dietProfile.value;
+    final food = await store.foodLog(
+      since: dietDayRange(today.subtract(const Duration(days: 6))).$1,
+      until: dietDayRange(today).$2,
+    );
+    final weighIns = await store.bodyweights(since: today.subtract(const Duration(days: 30)));
+    Map<String, Object?>? diet;
+    if (profile != null || food.isNotEmpty || weighIns.isNotEmpty) {
+      final targets = profile == null ? null : DietTargets.of(profile);
+      final avgNow = averageWeight(weighIns, today);
+      final avgBefore = averageWeight(weighIns, today.subtract(const Duration(days: 14)));
+      diet = {
+        if (profile != null) 'goal': profile.goal.label,
+        if (targets != null)
+          'daily_targets': {'calories_kcal': targets.calories, 'protein_g': targets.protein},
+        'days_most_recent_first': [
+          for (var i = 0; i < 7; i++)
+            () {
+              final d = today.subtract(Duration(days: i));
+              final dayFood = [
+                for (final e in food)
+                  if (dietDayOf(e.at) == d) e,
+              ];
+              final t = Totals.of(dayFood);
+              return {
+                'date': dayFmt.format(d),
+                'logged': dayFood.isNotEmpty,
+                'calories_kcal': t.kcal.round(),
+                'protein_g': t.protein.round(),
+              };
+            }(),
+        ],
+        if (avgNow != null) 'bodyweight_7_day_average_kg': (avgNow * 10).round() / 10,
+        if (avgNow != null && avgBefore != null)
+          'bodyweight_change_over_2_weeks_kg': ((avgNow - avgBefore) * 10).round() / 10,
+      };
+    }
+
     return TrainingSnapshot._({
       'today': '${dayFmt.format(DateTime.now())} (${DateFormat('EEEE').format(DateTime.now())})',
+      'diet': ?diet,
       'training_days_most_recent_first': trainingDays,
       'gym_exercise_history': gymHistory,
       'camera_exercises': cameraDone,

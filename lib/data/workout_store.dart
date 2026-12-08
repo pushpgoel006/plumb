@@ -4,6 +4,8 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../ai/weekly_report.dart';
+import '../diet/diet_log.dart';
+import '../diet/food_catalog.dart';
 import '../engine/rep_counter.dart';
 import '../gym/gym_catalog.dart';
 import 'routines.dart';
@@ -149,12 +151,13 @@ class WorkoutStore {
     final path = p.join(await getDatabasesPath(), 'plumb.db');
     final db = await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, from, _) async {
         if (from < 2) await _createLogTables(db);
         if (from < 3) await _createV3Tables(db);
         if (from < 4) await _createV4Columns(db);
+        if (from < 5) await _createDietTables(db);
       },
       onCreate: (db, _) async {
         await _createLogTables(db);
@@ -182,6 +185,7 @@ class WorkoutStore {
         // Needs the sets and log tables above.
         await _createV3Tables(db);
         await _createV4Columns(db);
+        await _createDietTables(db);
       },
     );
     return WorkoutStore._(db);
@@ -338,6 +342,236 @@ class WorkoutStore {
     await db.execute('ALTER TABLE sets ADD COLUMN entry_id INTEGER');
   }
 
+  /// Version 5: the Diet tab. Food log entries keep their own calories and
+  /// protein, so they never change when the food list does.
+  static Future<void> _createDietTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE food_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        meal TEXT NOT NULL,
+        food_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        amount_text TEXT NOT NULL,
+        kcal REAL NOT NULL,
+        protein REAL NOT NULL
+      )''');
+    await db.execute('CREATE INDEX food_log_by_time ON food_log(at)');
+    await db.execute('''
+      CREATE TABLE custom_foods (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        unit TEXT NOT NULL,
+        kcal REAL NOT NULL,
+        protein REAL NOT NULL,
+        grams REAL,
+        created_at INTEGER NOT NULL
+      )''');
+    await db.execute('''
+      CREATE TABLE saved_meals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )''');
+    await db.execute('''
+      CREATE TABLE saved_meal_items (
+        meal_id INTEGER NOT NULL REFERENCES saved_meals(id) ON DELETE CASCADE,
+        idx INTEGER NOT NULL,
+        food_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        amount_text TEXT NOT NULL,
+        kcal REAL NOT NULL,
+        protein REAL NOT NULL,
+        PRIMARY KEY (meal_id, idx)
+      )''');
+    await db.execute('''
+      CREATE TABLE bodyweight (
+        day INTEGER PRIMARY KEY,
+        kg REAL NOT NULL
+      )''');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Diet
+  // ---------------------------------------------------------------------------
+
+  Future<int> addFood(FoodLogEntry e) => _db.insert('food_log', {
+    'at': e.at.millisecondsSinceEpoch,
+    'meal': e.meal.name,
+    'food_id': e.foodId,
+    'name': e.name,
+    'amount_text': e.amountText,
+    'kcal': e.kcal,
+    'protein': e.protein,
+  });
+
+  Future<void> deleteFood(int id) => _db.delete('food_log', where: 'id = ?', whereArgs: [id]);
+
+  /// Food logged from [since] up to [until], oldest first.
+  Future<List<FoodLogEntry>> foodLog({required DateTime since, required DateTime until}) async {
+    final rows = await _db.query(
+      'food_log',
+      where: 'at >= ? AND at < ?',
+      whereArgs: [since.millisecondsSinceEpoch, until.millisecondsSinceEpoch],
+      orderBy: 'at',
+    );
+    return [for (final r in rows) _foodFromRow(r)];
+  }
+
+  static FoodLogEntry _foodFromRow(Map<String, Object?> r) => FoodLogEntry(
+    id: r['id'] as int?,
+    at: DateTime.fromMillisecondsSinceEpoch(r['at'] as int),
+    meal: Meal.values.asNameMap()[r['meal']] ?? Meal.snacks,
+    foodId: r['food_id'] as String,
+    name: r['name'] as String,
+    amountText: r['amount_text'] as String,
+    kcal: (r['kcal'] as num).toDouble(),
+    protein: (r['protein'] as num).toDouble(),
+  );
+
+  /// How often each food was logged in the last [days] days.
+  Future<Map<String, int>> foodUsage({int days = 90}) async {
+    final since = DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
+    final rows = await _db.rawQuery(
+      'SELECT food_id, COUNT(*) AS n FROM food_log WHERE at >= ? GROUP BY food_id',
+      [since],
+    );
+    return {for (final r in rows) r['food_id'] as String: r['n'] as int};
+  }
+
+  /// The most recent entry for each food, newest first (for "Recent").
+  Future<List<FoodLogEntry>> recentFoods({int limit = 15}) async {
+    final rows = await _db.rawQuery(
+      'SELECT * FROM food_log WHERE id IN (SELECT MAX(id) FROM food_log GROUP BY food_id) '
+      'ORDER BY at DESC LIMIT ?',
+      [limit],
+    );
+    return [for (final r in rows) _foodFromRow(r)];
+  }
+
+  Future<List<FoodItem>> customFoods() async {
+    final rows = await _db.query('custom_foods', orderBy: 'name');
+    return [
+      for (final r in rows)
+        FoodItem(
+          id: 'my:${r['id']}',
+          name: r['name'] as String,
+          unit: r['unit'] as String,
+          kcal: (r['kcal'] as num).toDouble(),
+          protein: (r['protein'] as num).toDouble(),
+          grams: (r['grams'] as num?)?.toDouble(),
+        ),
+    ];
+  }
+
+  Future<FoodItem> addCustomFood({
+    required String name,
+    required String unit,
+    required double kcal,
+    required double protein,
+    double? grams,
+  }) async {
+    final id = await _db.insert('custom_foods', {
+      'name': name,
+      'unit': unit,
+      'kcal': kcal,
+      'protein': protein,
+      'grams': grams,
+      'created_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    return FoodItem(
+      id: 'my:$id',
+      name: name,
+      unit: unit,
+      kcal: kcal,
+      protein: protein,
+      grams: grams,
+    );
+  }
+
+  Future<List<SavedMeal>> savedMeals() async {
+    final meals = await _db.query('saved_meals', orderBy: 'name');
+    if (meals.isEmpty) return const [];
+    final items = await _db.query('saved_meal_items', orderBy: 'meal_id, idx');
+    final byMeal = <int, List<FoodLogEntry>>{};
+    for (final r in items) {
+      byMeal
+          .putIfAbsent(r['meal_id'] as int, () => [])
+          .add(
+            FoodLogEntry(
+              at: DateTime.now(),
+              meal: Meal.snacks,
+              foodId: r['food_id'] as String,
+              name: r['name'] as String,
+              amountText: r['amount_text'] as String,
+              kcal: (r['kcal'] as num).toDouble(),
+              protein: (r['protein'] as num).toDouble(),
+            ),
+          );
+    }
+    return [
+      for (final m in meals)
+        SavedMeal(
+          id: m['id'] as int,
+          name: m['name'] as String,
+          items: byMeal[m['id']] ?? const [],
+        ),
+    ];
+  }
+
+  Future<int> saveMeal(String name, List<FoodLogEntry> items) {
+    return _db.transaction((txn) async {
+      final id = await txn.insert('saved_meals', {
+        'name': name,
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+      });
+      for (var i = 0; i < items.length; i++) {
+        final e = items[i];
+        await txn.insert('saved_meal_items', {
+          'meal_id': id,
+          'idx': i,
+          'food_id': e.foodId,
+          'name': e.name,
+          'amount_text': e.amountText,
+          'kcal': e.kcal,
+          'protein': e.protein,
+        });
+      }
+      return id;
+    });
+  }
+
+  Future<void> deleteSavedMeal(int id) async {
+    await _db.delete('saved_meal_items', where: 'meal_id = ?', whereArgs: [id]);
+    await _db.delete('saved_meals', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Records the day's bodyweight (one reading per day; a new one replaces it).
+  Future<void> setBodyweight(DateTime day, double kg) => _db.insert('bodyweight', {
+    'day': DateTime(day.year, day.month, day.day).millisecondsSinceEpoch,
+    'kg': kg,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<void> deleteBodyweight(DateTime day) => _db.delete(
+    'bodyweight',
+    where: 'day = ?',
+    whereArgs: [DateTime(day.year, day.month, day.day).millisecondsSinceEpoch],
+  );
+
+  /// Bodyweight readings since [since], oldest first.
+  Future<List<WeighIn>> bodyweights({DateTime? since}) async {
+    final rows = await _db.query(
+      'bodyweight',
+      where: since == null ? null : 'day >= ?',
+      whereArgs: since == null ? null : [since.millisecondsSinceEpoch],
+      orderBy: 'day',
+    );
+    return [
+      for (final r in rows)
+        WeighIn(DateTime.fromMillisecondsSinceEpoch(r['day'] as int), (r['kg'] as num).toDouble()),
+    ];
+  }
+
   // ---------------------------------------------------------------------------
   // Backup
   // ---------------------------------------------------------------------------
@@ -352,6 +586,11 @@ class WorkoutStore {
     'sets',
     'reps',
     'weekly_reports',
+    'custom_foods',
+    'food_log',
+    'saved_meals',
+    'saved_meal_items',
+    'bodyweight',
   ];
 
   static const backupFormat = 'plumb-backup';
@@ -360,7 +599,7 @@ class WorkoutStore {
   Future<Map<String, Object?>> exportAll() async {
     return {
       'format': backupFormat,
-      'version': 4,
+      'version': 5,
       'exported_at': DateTime.now().toIso8601String(),
       'tables': {for (final t in backupTables) t: await _db.query(t)},
     };

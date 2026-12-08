@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+import 'theme/theme_mode.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import 'data/units.dart';
@@ -6,6 +8,7 @@ import 'data/workout_store.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
 import 'ui/screens/coach_chat_screen.dart';
+import 'ui/screens/diet_screen.dart';
 import 'ui/screens/log_screen.dart';
 import 'ui/screens/progress_screen.dart';
 import 'ui/screens/today_screen.dart';
@@ -29,11 +32,20 @@ class PlumbApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Plumb',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
-      home: const HomeShell(),
+    // Switching light and dark rebuilds the whole app with the new palette;
+    // the open tab is remembered across the rebuild.
+    return ValueListenableBuilder<bool>(
+      valueListenable: darkMode,
+      builder: (context, dark, _) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        child: MaterialApp(
+          key: ValueKey(dark),
+          title: 'Plumb',
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(),
+          home: const HomeShell(),
+        ),
+      ),
     );
   }
 }
@@ -52,7 +64,10 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  final _pages = PageController();
+  /// The tab that was open, kept when the app rebuilds for a theme change.
+  static int _lastPage = 0;
+
+  final _pages = PageController(initialPage: _lastPage);
 
   /// Bumped whenever a set is saved, so both pages reload their numbers.
   int _revision = 0;
@@ -132,11 +147,13 @@ class _HomeShellState extends State<HomeShell> {
               onNotification: _onScroll,
               child: PageView(
                 controller: _pages,
+                onPageChanged: (i) => _lastPage = i,
                 children: [
                   TodayScreen(
                     key: ValueKey('today$_unitRevision'),
                     revision: _revision,
                     onSetSaved: _changed,
+                    onOpenDiet: () => _goTo(3),
                   ),
                   ProgressScreen(
                     key: ValueKey('progress$_unitRevision'),
@@ -146,6 +163,11 @@ class _HomeShellState extends State<HomeShell> {
                   // The workout page keeps its search and scroll position when
                   // other pages refresh; only a unit change rebuilds it.
                   LogScreen(key: ValueKey('workout$_unitRevision'), onLogged: _changed),
+                  DietScreen(
+                    key: ValueKey('diet$_unitRevision'),
+                    revision: _revision,
+                    onChanged: _changed,
+                  ),
                 ],
               ),
             ),
@@ -179,6 +201,7 @@ class _HomeShellState extends State<HomeShell> {
             PillNavItem(icon: Icons.wb_sunny_outlined, label: 'Today'),
             PillNavItem(icon: Icons.insights_rounded, label: 'Progress'),
             PillNavItem(icon: Icons.edit_note_rounded, label: 'Workout'),
+            PillNavItem(icon: Icons.restaurant_rounded, label: 'Diet'),
           ],
         ),
       ),
@@ -211,14 +234,14 @@ class AskCoachButton extends StatelessWidget {
               color: Palette.accent.withValues(alpha: 0.18),
             ),
             child: Container(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: Palette.accent,
                 boxShadow: [
                   BoxShadow(color: Color(0x66E5603B), blurRadius: 18, offset: Offset(0, 6)),
                 ],
               ),
-              child: const Icon(Icons.auto_awesome_rounded, color: Palette.onAccent, size: 24),
+              child: Icon(Icons.auto_awesome_rounded, color: Palette.onAccent, size: 24),
             ),
           ),
         ),
@@ -252,12 +275,12 @@ class CameraButton extends StatelessWidget {
               color: Palette.slate.withValues(alpha: 0.14),
             ),
             child: Container(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: Palette.slate,
                 boxShadow: Shadows.lifted,
               ),
-              child: const Icon(Icons.videocam_rounded, color: Palette.accent, size: 26),
+              child: Icon(Icons.videocam_rounded, color: Palette.accent, size: 26),
             ),
           ),
         ),
@@ -295,10 +318,12 @@ class PillNavBar extends StatelessWidget {
       height: 68,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(Radii.control),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF4A4A4D), Color(0xFF2C2C2E)],
+          colors: Palette.dark
+              ? const [Color(0xFF3A3532), Color(0xFF242120)]
+              : const [Color(0xFF4A4A4D), Color(0xFF2C2C2E)],
         ),
         boxShadow: Shadows.lifted,
       ),
@@ -320,7 +345,8 @@ class PillNavBar extends StatelessWidget {
                     width: itemWidth,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: Palette.surface,
+                        // White in light mode, warm beige in dark mode.
+                        color: Palette.dark ? Palette.slate : Palette.surface,
                         borderRadius: BorderRadius.circular(Radii.control),
                       ),
                     ),
@@ -365,7 +391,7 @@ class PillNavBar extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: Color.lerp(Colors.white.withValues(alpha: 0.12), Palette.accent, t),
               ),
-              child: Icon(item.icon, size: 18, color: Palette.surface),
+              child: Icon(item.icon, size: 18, color: Fixed.surface),
             ),
             Flexible(
               child: ClipRect(
@@ -381,7 +407,10 @@ class PillNavBar extends StatelessWidget {
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.fade,
-                        style: AppType.bodyStrong.copyWith(fontSize: 14),
+                        style: AppType.bodyStrong.copyWith(
+                          fontSize: 14,
+                          color: Palette.dark ? Palette.chalk : Palette.slate,
+                        ),
                       ),
                     ),
                   ),

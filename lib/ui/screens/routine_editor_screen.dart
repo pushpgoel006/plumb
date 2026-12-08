@@ -175,7 +175,7 @@ class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
                           children: [
                             ReorderableDragStartListener(
                               index: i,
-                              child: const Padding(
+                              child: Padding(
                                 padding: EdgeInsets.all(Space.s),
                                 child: Icon(Icons.drag_indicator_rounded, color: Palette.graphite),
                               ),
@@ -228,7 +228,7 @@ class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
               minimumSize: const Size.fromHeight(52),
               shape: const StadiumBorder(),
               foregroundColor: Palette.slate,
-              side: const BorderSide(color: Palette.rule),
+              side: BorderSide(color: Palette.rule),
             ),
           ),
           const SizedBox(height: Space.xl),

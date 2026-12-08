@@ -122,7 +122,7 @@ class _DemoViewerState extends State<DemoViewer> with SingleTickerProviderStateM
         child: AspectRatio(
           aspectRatio: 1,
           child: ColoredBox(
-            color: Palette.slate,
+            color: Fixed.slate,
             child: Stack(
               children: [
                 Positioned.fill(
@@ -142,7 +142,7 @@ class _DemoViewerState extends State<DemoViewer> with SingleTickerProviderStateM
                 Positioned(
                   left: Space.l,
                   bottom: Space.m,
-                  child: Text('Drag to turn', style: AppType.small.copyWith(color: Palette.rule)),
+                  child: Text('Drag to turn', style: AppType.small.copyWith(color: Fixed.rule)),
                 ),
                 Positioned(
                   right: Space.s,
@@ -152,8 +152,8 @@ class _DemoViewerState extends State<DemoViewer> with SingleTickerProviderStateM
                     tooltip: _playing ? 'Pause' : 'Play',
                     icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
                     style: const ButtonStyle(
-                      backgroundColor: WidgetStatePropertyAll(Palette.slateRaised),
-                      foregroundColor: WidgetStatePropertyAll(Palette.chalk),
+                      backgroundColor: WidgetStatePropertyAll(Fixed.slateRaised),
+                      foregroundColor: WidgetStatePropertyAll(Fixed.chalk),
                     ),
                   ),
                 ),

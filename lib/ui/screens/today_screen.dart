@@ -8,28 +8,47 @@ import '../../gym/muscles.dart';
 import '../../gym/recovery.dart';
 import '../../gym/suggestion.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
 import '../widgets/anatomy_model.dart';
 import '../widgets/front_back_switch.dart';
 import '../widgets/muscle_sheet.dart';
 import '../widgets/soft_card.dart';
 import '../widgets/weekly_report_card.dart';
+import '../../diet/diet_log.dart';
+import '../../diet/targets.dart';
 import 'routine_run_screen.dart';
 
 class _TodayData {
-  const _TodayData({required this.events, required this.recovery, required this.suggestion});
+  const _TodayData({
+    required this.events,
+    required this.recovery,
+    required this.suggestion,
+    required this.eaten,
+  });
 
   final List<TrainingEvent> events;
   final RecoveryMap recovery;
   final TrainSuggestion suggestion;
+
+  /// Calories and protein logged today.
+  final Totals eaten;
 }
 
-/// Home. How recovered each muscle is, what to train today, then the
-/// exercises the camera can count.
+/// Home. How recovered each muscle is, what to train today, what you have
+/// eaten against your targets, and the weekly report.
 class TodayScreen extends StatefulWidget {
-  const TodayScreen({super.key, required this.onSetSaved, this.revision = 0});
+  const TodayScreen({
+    super.key,
+    required this.onSetSaved,
+    required this.onOpenDiet,
+    this.revision = 0,
+  });
 
   final VoidCallback onSetSaved;
+
+  /// Switches to the Diet tab.
+  final VoidCallback onOpenDiet;
 
   /// Bumped when something is logged; the page reloads its numbers without
   /// being rebuilt, so the 3D model stays loaded.
@@ -98,6 +117,10 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
         events: events,
         routines: await store.routines(),
       ),
+      eaten: Totals.of(await () {
+        final (from, until) = dietDayRange(dietToday());
+        return store.foodLog(since: from, until: until);
+      }()),
     );
   }
 
@@ -146,8 +169,21 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
           controller: _scroll,
           padding: const EdgeInsets.fromLTRB(Space.gutter, Space.xl, Space.gutter, navClearance),
           children: [
-            Text(DateFormat('EEEE d MMMM').format(DateTime.now()), style: AppType.small),
-            Text('Today', style: AppType.display),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(DateFormat('EEEE d MMMM').format(DateTime.now()), style: AppType.small),
+                      Text('Today', style: AppType.display),
+                    ],
+                  ),
+                ),
+                const ThemeToggleButton(),
+              ],
+            ),
             const SizedBox(height: Space.l),
             if (data == null)
               const SizedBox(height: 460)
@@ -160,6 +196,8 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
               ),
               const SizedBox(height: Space.l),
               _SuggestionCard(suggestion: data.suggestion, onStart: () => _start(data.suggestion)),
+              const SizedBox(height: Space.l),
+              _DietLine(eaten: data.eaten, onTap: widget.onOpenDiet),
               const SizedBox(height: Space.l),
               WeeklyReportCard(key: ValueKey(widget.revision), onOpen: _push),
             ],
@@ -321,7 +359,7 @@ class _SuggestionCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.lightbulb_outline_rounded, size: 18, color: Palette.accent),
+              Icon(Icons.lightbulb_outline_rounded, size: 18, color: Palette.accent),
               const SizedBox(width: Space.s),
               Text('What should I train today?', style: AppType.small),
             ],
@@ -343,10 +381,7 @@ class _SuggestionCard extends StatelessWidget {
                       Container(
                         width: 6,
                         height: 6,
-                        decoration: const BoxDecoration(
-                          color: Palette.accent,
-                          shape: BoxShape.circle,
-                        ),
+                        decoration: BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
                       ),
                       const SizedBox(width: Space.m),
                       Expanded(child: Text(e.name, style: AppType.bodyStrong)),
@@ -362,6 +397,67 @@ class _SuggestionCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// One line about food today: calories and protein against your targets, or
+/// a prompt to set them. Tapping opens the Diet tab.
+class _DietLine extends StatelessWidget {
+  const _DietLine({required this.eaten, required this.onTap});
+  final Totals eaten;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<DietProfile?>(
+      valueListenable: dietProfile,
+      builder: (context, profile, _) {
+        final t = profile == null ? null : DietTargets.of(profile);
+        final proteinShare = t == null || t.protein == 0 ? 0.0 : eaten.protein / t.protein;
+        return SoftCard(
+          onTap: onTap,
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: const BoxDecoration(color: Color(0xFF3FA66B), shape: BoxShape.circle),
+                child: Icon(Icons.restaurant_rounded, color: Palette.onAccent, size: 22),
+              ),
+              const SizedBox(width: Space.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Diet today', style: AppType.small),
+                    Text(
+                      t == null
+                          ? 'Set a calorie and protein goal'
+                          : 'Protein ${eaten.protein.round()} of ${t.protein} g · '
+                                '${eaten.kcal.round()} of ${t.calories} kcal',
+                      style: AppType.bodyStrong,
+                    ),
+                    if (t != null) ...[
+                      const SizedBox(height: Space.xs),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: proteinShare.clamp(0.0, 1.0),
+                          minHeight: 6,
+                          color: const Color(0xFF3FA66B),
+                          backgroundColor: Palette.inset,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: Palette.graphite),
+            ],
+          ),
+        );
+      },
     );
   }
 }

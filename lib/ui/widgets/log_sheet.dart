@@ -22,6 +22,7 @@ Future<int?> showLogSheet(
   WorkoutStore store,
   GymExercise exercise, {
   LogEntry? editing,
+  DateTime? at,
 }) async {
   final last = editing == null ? await store.lastLogEntry(exercise.id) : null;
   if (!context.mounted) return null;
@@ -33,12 +34,22 @@ Future<int?> showLogSheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
     ),
-    builder: (_) => _LogSheet(store: store, exercise: exercise, last: last, editing: editing),
+    builder: (_) =>
+        _LogSheet(store: store, exercise: exercise, last: last, editing: editing, at: at),
   );
 }
 
 class _LogSheet extends StatefulWidget {
-  const _LogSheet({required this.store, required this.exercise, required this.last, this.editing});
+  const _LogSheet({
+    required this.store,
+    required this.exercise,
+    required this.last,
+    this.editing,
+    this.at,
+  });
+
+  /// When the exercise is logged; now when null (a past day passes midday).
+  final DateTime? at;
   final WorkoutStore store;
   final GymExercise exercise;
   final LogEntry? last;
@@ -68,7 +79,7 @@ class _LogSheetState extends State<_LogSheet> {
       await widget.store.updateLogEntry(editing.id, sets);
       id = editing.id;
     } else {
-      id = await widget.store.addLogEntry(widget.exercise.id, DateTime.now(), sets);
+      id = await widget.store.addLogEntry(widget.exercise.id, widget.at ?? DateTime.now(), sets);
     }
     if (mounted) Navigator.of(context).pop(id);
   }

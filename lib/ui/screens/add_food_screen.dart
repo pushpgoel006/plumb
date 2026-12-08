@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import '../../app.dart';
 import '../../diet/diet_log.dart';
 import '../../diet/food_catalog.dart';
+import '../../diet/open_food_facts.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/soft_card.dart';
+import 'barcode_scan_screen.dart';
 
 /// Search the food list and add foods to one meal. Stays open so several
 /// foods can be added; pops true if anything was added.
@@ -132,7 +134,30 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
       );
   }
 
-  Future<void> _newFood() async {
+  Future<void> _scan() async {
+    final code = await Navigator.of(
+      context,
+    ).push<String>(MaterialPageRoute(builder: (_) => const BarcodeScanScreen()));
+    if (code == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(content: Text('Looking it up…')));
+    try {
+      final found = await lookUpBarcode(code);
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      if (found == null) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Not on Open Food Facts. Add it from the label instead.')),
+        );
+      }
+      await _newFood(scanned: found);
+    } on FoodLookupFailed catch (e) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _newFood({ScannedFood? scanned}) async {
     final food = await showModalBottomSheet<FoodItem>(
       context: context,
       isScrollControlled: true,
@@ -141,7 +166,7 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
       ),
-      builder: (_) => _CustomFoodSheet(initialName: _query.text.trim()),
+      builder: (_) => _CustomFoodSheet(initialName: _query.text.trim(), scanned: scanned),
     );
     if (food == null || !mounted) return;
     setState(() => _custom = [food, ..._custom]);
@@ -162,6 +187,11 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
         appBar: AppBar(
           title: Text('Add to ${widget.meal.label.toLowerCase()}'),
           actions: [
+            IconButton(
+              tooltip: 'Scan a barcode',
+              onPressed: _scan,
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+            ),
             if (_added > 0)
               Padding(
                 padding: const EdgeInsets.only(right: Space.s),
@@ -456,19 +486,33 @@ class _PortionSheetState extends State<_PortionSheet> {
 
 /// A food that isn't in the list, from its pack label.
 class _CustomFoodSheet extends StatefulWidget {
-  const _CustomFoodSheet({required this.initialName});
+  const _CustomFoodSheet({required this.initialName, this.scanned});
   final String initialName;
+
+  /// Filled in from a barcode scan, when there was one.
+  final ScannedFood? scanned;
 
   @override
   State<_CustomFoodSheet> createState() => _CustomFoodSheetState();
 }
 
 class _CustomFoodSheetState extends State<_CustomFoodSheet> {
-  late final _name = TextEditingController(text: widget.initialName);
-  final _unit = TextEditingController(text: '1 serving');
-  final _kcal = TextEditingController();
-  final _protein = TextEditingController();
-  final _grams = TextEditingController();
+  late final ScannedFood? _s = widget.scanned;
+  late final double? _g = _s?.servingGrams;
+  late final _name = TextEditingController(text: _s?.name ?? widget.initialName);
+  late final _unit = TextEditingController(
+    text: _s == null ? '1 serving' : (_g == null ? '100 g' : '1 serving (${_fmt(_g)} g)'),
+  );
+  late final _kcal = TextEditingController(
+    text: _s == null ? '' : _fmt(_s.kcal100 * (_g ?? 100) / 100),
+  );
+  late final _protein = TextEditingController(
+    text: _s == null ? '' : _fmt(_s.protein100 * (_g ?? 100) / 100),
+  );
+  late final _grams = TextEditingController(text: _s == null ? '' : _fmt(_g ?? 100));
+
+  static String _fmt(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
   bool _saving = false;
 
   @override
@@ -533,7 +577,12 @@ class _CustomFoodSheetState extends State<_CustomFoodSheet> {
           children: [
             Text('Add your own food', style: AppType.title),
             const SizedBox(height: Space.xs),
-            Text('Copy the numbers from the pack label.', style: AppType.small),
+            Text(
+              widget.scanned == null
+                  ? 'Copy the numbers from the pack label.'
+                  : 'Filled in from Open Food Facts. Check it against the pack.',
+              style: AppType.small,
+            ),
             const SizedBox(height: Space.l),
             field(_name, 'Name, e.g. Amul high-protein lassi'),
             field(_unit, 'Serving, e.g. 1 bottle, 1 scoop, 100 g'),

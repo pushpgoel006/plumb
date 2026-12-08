@@ -8,6 +8,7 @@ import '../../data/routines.dart';
 import '../../data/workout_store.dart';
 import '../../gym/day_classifier.dart';
 import '../../gym/gym_catalog.dart';
+import '../../gym/overload.dart';
 import '../../gym/strength.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
@@ -82,7 +83,10 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
     for (final ex in _exercises) {
       _last[ex.id] = await store.lastLogEntry(ex.id);
     }
-    if (mounted) setState(() => _workoutId = id);
+    if (!mounted) return;
+    setState(() => _workoutId = id);
+    // Now that last times are known, fill the first exercise with its target.
+    _goTo(_step);
   }
 
   @override
@@ -94,8 +98,18 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
     super.dispose();
   }
 
+  /// Progressive overload from last time, when there was a last time.
+  OverloadTarget? _targetFor(int i) {
+    if (i >= _items.length) return null;
+    final last = _last[_exercises[i].id];
+    return last == null ? null : nextTarget(_exercises[i], last.sets, item: _items[i]);
+  }
+
+  /// The sets to start from: the overload target, else the routine's targets.
   List<LogSet> _plannedFor(int i) {
     if (i >= _items.length) return const [];
+    final target = _targetFor(i);
+    if (target != null) return target.plannedSets;
     final it = _items[i];
     return it.targetSets == null && it.targetReps == null && it.targetWeightKg == null
         ? const []
@@ -284,7 +298,12 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
               spacing: Space.s,
               runSpacing: Space.s,
               children: [
-                if (item.targetText case final t?)
+                if (_targetFor(_step) case final o?)
+                  _Pill(
+                    icon: o.increased ? Icons.trending_up_rounded : Icons.flag_outlined,
+                    text: o.reason,
+                  )
+                else if (item.targetText case final t?)
                   _Pill(icon: Icons.flag_outlined, text: 'Target $t'),
                 if (last != null)
                   _Pill(
@@ -461,7 +480,7 @@ class _Pill extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: 6),
     decoration: BoxDecoration(
       color: Palette.surface,
-      borderRadius: BorderRadius.circular(Radii.control),
+      borderRadius: BorderRadius.circular(Radii.inner),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,

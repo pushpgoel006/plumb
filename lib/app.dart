@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+import 'home_widget_sync.dart';
 import 'theme/theme_mode.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
@@ -75,7 +76,10 @@ class _HomeShellState extends State<HomeShell> {
   /// Bumped when the weight unit changes, so every page redraws its numbers.
   int _unitRevision = 0;
 
-  void _changed() => setState(() => _revision++);
+  void _changed() {
+    setState(() => _revision++);
+    syncHomeWidget(AppScope.storeOf(context));
+  }
 
   /// The coach button slides away while you scroll down a page, so it never
   /// sits on top of what you're reading, and comes back when you scroll up.
@@ -101,6 +105,9 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     weightUnit.addListener(_unitChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) syncHomeWidget(AppScope.storeOf(context));
+    });
   }
 
   @override

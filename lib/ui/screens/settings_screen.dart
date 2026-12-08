@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/units.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../../gym/consistency.dart';
 import '../widgets/backup_card.dart';
 import '../widgets/rest_timer.dart';
 import '../widgets/soft_card.dart';
@@ -91,6 +92,35 @@ class SettingsScreen extends StatelessWidget {
                           label: Text(restText(c)),
                           selected: rest == c,
                           onSelected: (_) => setRestSeconds(c),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: Space.l),
+          SoftCard(
+            child: ValueListenableBuilder<int>(
+              valueListenable: weeklyGoal,
+              builder: (context, goal, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Weekly training goal', style: AppType.heading),
+                  const SizedBox(height: Space.xs),
+                  Text(
+                    'How many days a week you aim to train. Weeks that hit it build your streak.',
+                    style: AppType.small,
+                  ),
+                  const SizedBox(height: Space.l),
+                  Wrap(
+                    spacing: Space.s,
+                    children: [
+                      for (var d = 2; d <= 7; d++)
+                        ChoiceChip(
+                          label: Text('$d'),
+                          selected: goal == d,
+                          onSelected: (_) => setWeeklyGoal(d),
                         ),
                     ],
                   ),

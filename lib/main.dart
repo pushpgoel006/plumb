@@ -5,6 +5,7 @@ import 'app.dart';
 import 'data/units.dart';
 import 'data/workout_store.dart';
 import 'diet/targets.dart';
+import 'gym/consistency.dart';
 import 'theme/theme_mode.dart';
 import 'ui/widgets/rest_timer.dart';
 
@@ -17,5 +18,6 @@ Future<void> main() async {
   await loadRestSeconds();
   await loadDietProfile();
   await loadThemeMode();
+  await loadWeeklyGoal();
   runApp(AppScope(store: store, child: const PlumbApp()));
 }

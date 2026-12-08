@@ -119,6 +119,18 @@ class LogEntry {
   }
 }
 
+/// A progress photo for a day.
+class DayPhoto {
+  const DayPhoto({required this.id, required this.day, required this.path});
+  final int id;
+
+  /// Midnight, local time.
+  final DateTime day;
+
+  /// The image file in the app's own folder.
+  final String path;
+}
+
 /// One stored rep, with the set it belongs to.
 class RepRow {
   const RepRow({
@@ -151,13 +163,14 @@ class WorkoutStore {
     final path = p.join(await getDatabasesPath(), 'plumb.db');
     final db = await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, from, _) async {
         if (from < 2) await _createLogTables(db);
         if (from < 3) await _createV3Tables(db);
         if (from < 4) await _createV4Columns(db);
         if (from < 5) await _createDietTables(db);
+        if (from < 6) await _createPhotoTable(db);
       },
       onCreate: (db, _) async {
         await _createLogTables(db);
@@ -186,6 +199,7 @@ class WorkoutStore {
         await _createV3Tables(db);
         await _createV4Columns(db);
         await _createDietTables(db);
+        await _createPhotoTable(db);
       },
     );
     return WorkoutStore._(db);
@@ -391,6 +405,51 @@ class WorkoutStore {
       )''');
   }
 
+  /// Version 6: progress photos, one or more per day. The images are files
+  /// in the app's own folder; this table records which day each is for.
+  static Future<void> _createPhotoTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE day_photos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        day INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )''');
+    await db.execute('CREATE INDEX day_photos_by_day ON day_photos(day)');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Progress photos
+  // ---------------------------------------------------------------------------
+
+  Future<int> addPhoto(DateTime day, String path) => _db.insert('day_photos', {
+    'day': DateTime(day.year, day.month, day.day).millisecondsSinceEpoch,
+    'path': path,
+    'created_at': DateTime.now().millisecondsSinceEpoch,
+  });
+
+  Future<void> deletePhoto(int id) => _db.delete('day_photos', where: 'id = ?', whereArgs: [id]);
+
+  /// Every photo, oldest first (for looking back), or one day's.
+  Future<List<DayPhoto>> photos({DateTime? day}) async {
+    final rows = await _db.query(
+      'day_photos',
+      where: day == null ? null : 'day = ?',
+      whereArgs: day == null
+          ? null
+          : [DateTime(day.year, day.month, day.day).millisecondsSinceEpoch],
+      orderBy: 'day, created_at',
+    );
+    return [
+      for (final r in rows)
+        DayPhoto(
+          id: r['id'] as int,
+          day: DateTime.fromMillisecondsSinceEpoch(r['day'] as int),
+          path: r['path'] as String,
+        ),
+    ];
+  }
+
   // ---------------------------------------------------------------------------
   // Diet
   // ---------------------------------------------------------------------------
@@ -591,6 +650,7 @@ class WorkoutStore {
     'saved_meals',
     'saved_meal_items',
     'bodyweight',
+    'day_photos',
   ];
 
   static const backupFormat = 'plumb-backup';
@@ -599,7 +659,7 @@ class WorkoutStore {
   Future<Map<String, Object?>> exportAll() async {
     return {
       'format': backupFormat,
-      'version': 5,
+      'version': 6,
       'exported_at': DateTime.now().toIso8601String(),
       'tables': {for (final t in backupTables) t: await _db.query(t)},
     };

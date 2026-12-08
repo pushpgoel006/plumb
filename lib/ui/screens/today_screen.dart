@@ -17,6 +17,8 @@ import '../widgets/soft_card.dart';
 import '../widgets/weekly_report_card.dart';
 import '../../diet/diet_log.dart';
 import '../../diet/targets.dart';
+import '../../gym/activity.dart' show dayOf;
+import '../../gym/consistency.dart';
 import 'routine_run_screen.dart';
 
 class _TodayData {
@@ -198,6 +200,8 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
               _SuggestionCard(suggestion: data.suggestion, onStart: () => _start(data.suggestion)),
               const SizedBox(height: Space.l),
               _DietLine(eaten: data.eaten, onTap: widget.onOpenDiet),
+              const SizedBox(height: Space.l),
+              _GoalCard(trainingDays: {for (final e in data.events) dayOf(e.at)}),
               const SizedBox(height: Space.l),
               WeeklyReportCard(key: ValueKey(widget.revision), onOpen: _push),
             ],
@@ -454,6 +458,117 @@ class _DietLine extends StatelessWidget {
                 ),
               ),
               Icon(Icons.chevron_right_rounded, color: Palette.graphite),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// This week against your training-days goal, with a dot per day and the
+/// streak of weeks in a row that met it.
+class _GoalCard extends StatelessWidget {
+  const _GoalCard({required this.trainingDays});
+  final Set<DateTime> trainingDays;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: weeklyGoal,
+      builder: (context, goal, _) {
+        final now = DateTime.now();
+        final c = Consistency.of(trainingDays, goal, now);
+        final monday = startOfWeek(now);
+        final today = dayOf(now);
+        return SoftCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('This week', style: AppType.small),
+                        Text(
+                          c.metThisWeek
+                              ? 'Goal met: ${c.daysThisWeek} of $goal days'
+                              : '${c.daysThisWeek} of $goal training days',
+                          style: AppType.heading,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (c.streak > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Palette.accent2.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(Radii.control),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.local_fire_department_rounded,
+                            size: 18,
+                            color: Palette.accent2,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${c.streak} ${c.streak == 1 ? 'week' : 'weeks'}',
+                            style: AppType.small.copyWith(
+                              color: Palette.slate,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: Space.m),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (var i = 0; i < 7; i++)
+                    () {
+                      final d = DateTime(monday.year, monday.month, monday.day + i);
+                      final trained = trainingDays.contains(d);
+                      final isToday = d == today;
+                      return Column(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: trained ? Palette.accent : Palette.inset,
+                              border: isToday ? Border.all(color: Palette.slate, width: 2) : null,
+                            ),
+                            child: trained
+                                ? Icon(Icons.check_rounded, size: 18, color: Palette.onAccent)
+                                : null,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            DateFormat('E').format(d).substring(0, 1),
+                            style: AppType.small.copyWith(fontSize: 11),
+                          ),
+                        ],
+                      );
+                    }(),
+                ],
+              ),
+              if (c.streak == 0 && !c.metThisWeek) ...[
+                const SizedBox(height: Space.s),
+                Text(
+                  'Hit $goal days this week to start a streak. Change the goal in Settings.',
+                  style: AppType.small,
+                ),
+              ],
             ],
           ),
         );

@@ -7,19 +7,27 @@ import 'package:intl/intl.dart';
 import '../../app.dart';
 import '../../data/units.dart';
 import '../../diet/diet_log.dart';
+import '../../diet/food_catalog.dart';
+import '../../diet/insights.dart';
 import '../../diet/targets.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
+import '../widgets/photo_card.dart';
 import '../widgets/soft_card.dart';
 import '../widgets/text_prompt.dart';
 import 'add_food_screen.dart';
 import 'diet_setup_screen.dart';
 
 class _DietData {
-  const _DietData(this.entries, this.weighIns);
+  const _DietData(this.entries, this.weighIns, this.proteinFoods, this.usage);
   final List<FoodLogEntry> entries;
   final List<WeighIn> weighIns;
+
+  /// Foods to draw protein ideas from: your own and ones you have logged,
+  /// plus the staples.
+  final List<FoodItem> proteinFoods;
+  final Map<String, int> usage;
 }
 
 /// Diet: calories and protein against your targets for a day, the meals that
@@ -67,10 +75,63 @@ class _DietScreenState extends State<DietScreen> {
   Future<_DietData> _load() async {
     final store = AppScope.storeOf(context);
     final (from, until) = dietDayRange(_day);
+    final catalog = await FoodCatalog.load();
+    final usage = await store.foodUsage();
+    final custom = await store.customFoods();
     return _DietData(
       await store.foodLog(since: from, until: until),
       await store.bodyweights(since: _day.subtract(const Duration(days: 60))),
+      [
+        ...custom,
+        for (final f in catalog.builtIn)
+          if (f.common || usage.containsKey(f.id)) f,
+      ],
+      usage,
     );
+  }
+
+  /// "Not now" on the calorie suggestion hides it until the app restarts.
+  bool _adjustDismissed = false;
+
+  Future<void> _applyAdjustment(DietProfile p, CalorieAdjustment a) async {
+    await saveDietProfile(p.copyWith(calorieOverride: a.newTarget));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Calorie target is now ${a.newTarget} kcal. Change it any time in your goal.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    widget.onChanged();
+  }
+
+  /// Logs a protein idea now, in the meal for this time of day.
+  Future<void> _addIdea(ProteinIdea idea) async {
+    final store = AppScope.storeOf(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final now = DateTime.now();
+    final entry = FoodLogEntry.of(idea.food, at: now, meal: Meal.at(now), amount: idea.amount);
+    final id = await store.addFood(entry);
+    _reload();
+    widget.onChanged();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Added ${idea.text} to ${entry.meal.label.toLowerCase()}.'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              await store.deleteFood(id);
+              _reload();
+              widget.onChanged();
+            },
+          ),
+        ),
+      );
   }
 
   void _reload() => setState(() {
@@ -233,7 +294,28 @@ class _DietScreenState extends State<DietScreen> {
               if (profile == null)
                 _SetupCard(onTap: _setup)
               else
-                _TargetsCard(totals: totals, targets: targets!, goal: profile.goal),
+                _TargetsCard(
+                  totals: totals,
+                  targets: targets!,
+                  goal: profile.goal,
+                  ideas: _isToday && data != null
+                      ? proteinIdeas(
+                          targets.protein - totals.protein,
+                          data.proteinFoods,
+                          usage: data.usage,
+                        )
+                      : const [],
+                  onIdea: _addIdea,
+                ),
+              if (profile != null && _isToday && data != null && !_adjustDismissed)
+                if (suggestCalorieAdjustment(profile, data.weighIns, _day) case final adj?) ...[
+                  const SizedBox(height: Space.m),
+                  _AdjustCard(
+                    adjustment: adj,
+                    onApply: () => _applyAdjustment(profile, adj),
+                    onDismiss: () => setState(() => _adjustDismissed = true),
+                  ),
+                ],
               for (final meal in Meal.values) ...[
                 const SizedBox(height: Space.m),
                 _MealCard(
@@ -253,6 +335,8 @@ class _DietScreenState extends State<DietScreen> {
                 day: _day,
                 onWeigh: () => _weigh(data?.weighIns ?? const []),
               ),
+              const SizedBox(height: Space.m),
+              PhotoCard(day: _day),
               const SizedBox(height: Space.m),
               Text(
                 'Food data: Indian Nutrient Databank (2024) and USDA FoodData Central.',
@@ -295,10 +379,20 @@ class _SetupCard extends StatelessWidget {
 
 /// Two rings: calories and protein against the day's targets.
 class _TargetsCard extends StatelessWidget {
-  const _TargetsCard({required this.totals, required this.targets, required this.goal});
+  const _TargetsCard({
+    required this.totals,
+    required this.targets,
+    required this.goal,
+    this.ideas = const [],
+    required this.onIdea,
+  });
   final Totals totals;
   final DietTargets targets;
   final DietGoal goal;
+
+  /// Ways to close the protein gap; tap one to log it.
+  final List<ProteinIdea> ideas;
+  final ValueChanged<ProteinIdea> onIdea;
 
   @override
   Widget build(BuildContext context) {
@@ -347,6 +441,72 @@ class _TargetsCard extends StatelessWidget {
             line,
             style: AppType.small.copyWith(color: Palette.slate),
             textAlign: TextAlign.center,
+          ),
+          if (ideas.isNotEmpty) ...[
+            const SizedBox(height: Space.m),
+            Text('Close the protein gap, tap to add:', style: AppType.small),
+            const SizedBox(height: Space.s),
+            Wrap(
+              spacing: Space.s,
+              runSpacing: Space.s,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final i in ideas)
+                  ActionChip(
+                    onPressed: () => onIdea(i),
+                    avatar: Icon(Icons.add_rounded, size: 16, color: Palette.accent),
+                    label: Text('${i.text} · ${i.protein.round()} g'),
+                    labelStyle: AppType.small.copyWith(
+                      color: Palette.slate,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    backgroundColor: Palette.chalk,
+                    side: BorderSide.none,
+                    shape: const StadiumBorder(),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// "Your weight has held steady… try 2,820 kcal (+300)", with Apply.
+class _AdjustCard extends StatelessWidget {
+  const _AdjustCard({required this.adjustment, required this.onApply, required this.onDismiss});
+  final CalorieAdjustment adjustment;
+  final VoidCallback onApply;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return SoftCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.trending_up_rounded, size: 18, color: Palette.accent2),
+              const SizedBox(width: Space.s),
+              Text('Calorie check', style: AppType.heading),
+            ],
+          ),
+          const SizedBox(height: Space.xs),
+          Text(adjustment.message, style: AppType.body),
+          const SizedBox(height: Space.m),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: onApply,
+                  child: Text('Use ${adjustment.newTarget} kcal'),
+                ),
+              ),
+              const SizedBox(width: Space.s),
+              TextButton(onPressed: onDismiss, child: const Text('Not now')),
+            ],
           ),
         ],
       ),

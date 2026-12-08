@@ -38,6 +38,19 @@ class LogScreen extends StatefulWidget {
 class _LogScreenState extends State<LogScreen> {
   final _search = TextEditingController();
   List<LogEntry> _today = const [];
+
+  /// The day shown and logged to: today, or a past day being edited.
+  DateTime _day = dayOf(DateTime.now());
+
+  bool get _isToday => _day == dayOf(DateTime.now());
+
+  void _shiftDay(int days) {
+    final next = DateTime(_day.year, _day.month, _day.day + days);
+    if (next.isAfter(dayOf(DateTime.now()))) return;
+    setState(() => _day = next);
+    _loadToday();
+  }
+
   List<Routine> _routines = const [];
 
   /// How often each exercise was logged lately, for the "Yours" lists.
@@ -61,7 +74,10 @@ class _LogScreenState extends State<LogScreen> {
 
   Future<void> _loadToday() async {
     final store = AppScope.storeOf(context);
-    final entries = await store.logEntries(since: dayOf(DateTime.now()));
+    final entries = await store.logEntries(
+      since: _day,
+      until: DateTime(_day.year, _day.month, _day.day + 1),
+    );
     final routines = await store.routines();
     final recent = await store.logEntries(
       since: DateTime.now().subtract(const Duration(days: 180)),
@@ -106,7 +122,13 @@ class _LogScreenState extends State<LogScreen> {
   Future<void> _log(GymExercise ex) async {
     final store = AppScope.storeOf(context);
     final messenger = ScaffoldMessenger.of(context);
-    final entryId = await showLogSheet(context, store, ex);
+    // A past day is logged at midday, so it lands on that day.
+    final entryId = await showLogSheet(
+      context,
+      store,
+      ex,
+      at: _isToday ? null : DateTime(_day.year, _day.month, _day.day, 12),
+    );
     if (entryId == null || !mounted) return;
     await _loadToday();
     widget.onLogged();
@@ -126,7 +148,11 @@ class _LogScreenState extends State<LogScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('Logged ${ex.name.toLowerCase()}. Pick your next exercise.'),
+          content: Text(
+            _isToday
+                ? 'Logged ${ex.name.toLowerCase()}. Pick your next exercise.'
+                : 'Added ${ex.name.toLowerCase()} to ${DateFormat('EEEE d MMMM').format(_day)}.',
+          ),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
         ),
@@ -254,7 +280,37 @@ class _LogScreenState extends State<LogScreen> {
                     _openEditor(Routine(name: '', items: routineItemsFromEntries(_today))),
               ),
               const SizedBox(height: Space.l),
-              _TodayCard(entries: _today, onDelete: _delete, onEdit: _edit),
+              Row(
+                children: [
+                  IconButton(
+                    onPressed: () => _shiftDay(-1),
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    tooltip: 'Day before',
+                  ),
+                  Expanded(
+                    child: Text(
+                      _isToday
+                          ? 'Today, ${DateFormat('d MMMM').format(_day)}'
+                          : DateFormat('EEEE d MMMM').format(_day),
+                      textAlign: TextAlign.center,
+                      style: AppType.bodyStrong,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _isToday ? null : () => _shiftDay(1),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    tooltip: 'Day after',
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.s),
+              _TodayCard(
+                entries: _today,
+                day: _day,
+                isToday: _isToday,
+                onDelete: _delete,
+                onEdit: _edit,
+              ),
               const SizedBox(height: Space.l),
               _SearchField(controller: _search, onChanged: () => setState(() {})),
               const SizedBox(height: Space.m),
@@ -318,8 +374,16 @@ class _LogScreenState extends State<LogScreen> {
 }
 
 class _TodayCard extends StatelessWidget {
-  const _TodayCard({required this.entries, required this.onDelete, required this.onEdit});
+  const _TodayCard({
+    required this.entries,
+    required this.day,
+    required this.isToday,
+    required this.onDelete,
+    required this.onEdit,
+  });
   final List<LogEntry> entries;
+  final DateTime day;
+  final bool isToday;
   final ValueChanged<LogEntry> onDelete;
   final ValueChanged<LogEntry> onEdit;
 
@@ -338,7 +402,9 @@ class _TodayCard extends StatelessWidget {
             const SizedBox(width: Space.m),
             Expanded(
               child: Text(
-                'Nothing logged today. Tap an exercise below when you do it.',
+                isToday
+                    ? 'Nothing logged today. Tap an exercise below when you do it.'
+                    : 'Nothing logged on this day. Tap an exercise below to add it here.',
                 style: AppType.body,
               ),
             ),
@@ -353,7 +419,12 @@ class _TodayCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: Text('Today', style: AppType.small)),
+              Expanded(
+                child: Text(
+                  isToday ? 'Today' : DateFormat('EEEE d MMMM').format(day),
+                  style: AppType.small,
+                ),
+              ),
               Text(
                 '${entries.length} ${entries.length == 1 ? 'exercise' : 'exercises'}',
                 style: AppType.small,

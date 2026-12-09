@@ -7,6 +7,7 @@ import 'diet/targets.dart';
 import 'gym/activity.dart' show dayOf;
 import 'gym/consistency.dart';
 import 'gym/recovery.dart';
+import 'gym/splits.dart';
 import 'gym/suggestion.dart';
 import 'theme/theme_mode.dart';
 
@@ -41,6 +42,7 @@ Future<void> syncHomeWidget(WorkoutStore store) async {
       recovery: RecoveryMap.compute(events, now),
       events: events,
       routines: await store.routines(),
+      split: trainingSplit.value,
     );
 
     final data = <String, Object>{

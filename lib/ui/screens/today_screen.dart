@@ -6,6 +6,7 @@ import '../../data/routines.dart';
 import '../../data/workout_store.dart';
 import '../../gym/muscles.dart';
 import '../../gym/recovery.dart';
+import '../../gym/splits.dart';
 import '../../gym/suggestion.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/theme_mode.dart';
@@ -86,7 +87,18 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
   }
 
   @override
+  void initState() {
+    super.initState();
+    trainingSplit.addListener(_splitChanged);
+  }
+
+  void _splitChanged() {
+    if (mounted) setState(_reload);
+  }
+
+  @override
   void dispose() {
+    trainingSplit.removeListener(_splitChanged);
     _scroll.dispose();
     super.dispose();
   }
@@ -118,6 +130,7 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
         recovery: recovery,
         events: events,
         routines: await store.routines(),
+        split: trainingSplit.value,
       ),
       eaten: Totals.of(await () {
         final (from, until) = dietDayRange(dietToday());

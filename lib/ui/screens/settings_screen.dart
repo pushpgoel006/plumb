@@ -4,6 +4,7 @@ import '../../data/units.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../../gym/consistency.dart';
+import '../../gym/splits.dart';
 import '../widgets/backup_card.dart';
 import '../widgets/rest_timer.dart';
 import '../widgets/soft_card.dart';
@@ -124,6 +125,34 @@ class SettingsScreen extends StatelessWidget {
                         ),
                     ],
                   ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: Space.l),
+          SoftCard(
+            child: ValueListenableBuilder<TrainingSplit>(
+              valueListenable: trainingSplit,
+              builder: (context, current, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Training split', style: AppType.heading),
+                  const SizedBox(height: Space.xs),
+                  Text(
+                    'How "What should I train today?" picks the day. A split goes in order, '
+                    'and skips ahead when the next day would work a sore muscle.',
+                    style: AppType.small,
+                  ),
+                  const SizedBox(height: Space.m),
+                  for (final split in TrainingSplit.values)
+                    RadioListTile<TrainingSplit>(
+                      value: split,
+                      groupValue: current,
+                      onChanged: (v) => setTrainingSplit(v!),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(split.label, style: AppType.bodyStrong),
+                      subtitle: Text(split.description, style: AppType.small),
+                    ),
                 ],
               ),
             ),

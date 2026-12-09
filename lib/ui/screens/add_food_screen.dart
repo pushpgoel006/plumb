@@ -266,7 +266,7 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
                         onPressed: () => _describe(catalog),
-                        icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                        icon: Icon(Icons.auto_awesome_rounded, size: 18, color: Palette.accent2),
                         label: const Text('Describe what you ate'),
                       ),
                     ),
@@ -550,6 +550,12 @@ class _CustomFoodSheetState extends State<_CustomFoodSheet> {
     text: _s == null ? '' : _fmt(_s.protein100 * (_g ?? 100) / 100),
   );
   late final _grams = TextEditingController(text: _s == null ? '' : _fmt(_g ?? 100));
+  late final _carbs = TextEditingController(
+    text: _s?.carbs100 == null ? '' : _fmt(_s!.carbs100! * (_g ?? 100) / 100),
+  );
+  late final _fat = TextEditingController(
+    text: _s?.fat100 == null ? '' : _fmt(_s!.fat100! * (_g ?? 100) / 100),
+  );
 
   static String _fmt(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
@@ -557,7 +563,7 @@ class _CustomFoodSheetState extends State<_CustomFoodSheet> {
 
   @override
   void dispose() {
-    for (final c in [_name, _unit, _kcal, _protein, _grams]) {
+    for (final c in [_name, _unit, _kcal, _protein, _grams, _carbs, _fat]) {
       c.dispose();
     }
     super.dispose();
@@ -582,6 +588,8 @@ class _CustomFoodSheetState extends State<_CustomFoodSheet> {
       kcal: _n(_kcal)!,
       protein: _n(_protein)!,
       grams: _n(_grams),
+      carbs: _n(_carbs),
+      fat: _n(_fat),
     );
     navigator.pop(food);
   }
@@ -631,6 +639,13 @@ class _CustomFoodSheetState extends State<_CustomFoodSheet> {
                 Expanded(child: field(_kcal, 'Calories (kcal)', number: true)),
                 const SizedBox(width: Space.m),
                 Expanded(child: field(_protein, 'Protein (g)', number: true)),
+              ],
+            ),
+            Row(
+              children: [
+                Expanded(child: field(_carbs, 'Carbs (g, optional)', number: true)),
+                const SizedBox(width: Space.m),
+                Expanded(child: field(_fat, 'Fat (g, optional)', number: true)),
               ],
             ),
             field(_grams, 'Serving weight in grams (optional)', number: true),

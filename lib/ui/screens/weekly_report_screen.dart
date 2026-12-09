@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../ai/coach_ai.dart';
 import '../../ai/weekly_report.dart';
@@ -10,6 +11,7 @@ import '../../gym/muscles.dart';
 import '../../gym/recovery.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/coach_text.dart';
 import '../widgets/soft_card.dart';
 import '../widgets/volume_heat_map.dart';
 
@@ -149,21 +151,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
                   ],
                 ),
                 const SizedBox(height: Space.l),
-                Row(
-                  children: [
-                    _Tile(value: '${stats.days}', label: stats.days == 1 ? 'day' : 'days'),
-                    const SizedBox(width: Space.m),
-                    _Tile(value: '${stats.totalSets}', label: 'sets'),
-                    const SizedBox(width: Space.m),
-                    _Tile(
-                      value: stats.previousTotalSets == 0
-                          ? '–'
-                          : '${stats.totalSets >= stats.previousTotalSets ? '+' : ''}'
-                                '${stats.totalSets - stats.previousTotalSets}',
-                      label: 'sets vs week before',
-                    ),
-                  ],
-                ),
+                _WeekTable(stats: stats),
                 const SizedBox(height: Space.l),
                 _ReportCard(
                   report: _report,
@@ -177,13 +165,15 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Training days', style: AppType.heading),
+                        Text('Sessions', style: AppType.heading),
                         const SizedBox(height: Space.s),
-                        for (final d in stats.dayTypes)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Text(d, style: AppType.body),
-                          ),
+                        CoachText(
+                          [
+                            '| Day | Workout |',
+                            for (final (n, t) in stats.dayTypes.indexed)
+                              '| ${n < stats.dayDates.length ? DateFormat('EEE d MMM').format(stats.dayDates[n]) : ''} | $t |',
+                          ].join('\n'),
+                        ),
                         if (stats.records.isNotEmpty) ...[
                           const SizedBox(height: Space.l),
                           Text('Records', style: AppType.heading),
@@ -220,26 +210,6 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
   }
 }
 
-class _Tile extends StatelessWidget {
-  const _Tile({required this.value, required this.label});
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: SoftCard(
-      padding: const EdgeInsets.all(Space.l),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(value, style: AppType.title),
-          Text(label, style: AppType.small, maxLines: 2),
-        ],
-      ),
-    ),
-  );
-}
-
 class _ReportCard extends StatelessWidget {
   const _ReportCard({
     required this.report,
@@ -262,7 +232,7 @@ class _ReportCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.auto_awesome_rounded, size: 18, color: Palette.accent),
+              Icon(Icons.auto_awesome_rounded, size: 18, color: Palette.accent2),
               const SizedBox(width: Space.s),
               Expanded(child: Text('Coach\'s report', style: AppType.heading)),
             ],
@@ -298,7 +268,7 @@ class _ReportCard extends StatelessWidget {
             const SizedBox(height: Space.l),
             FilledButton(onPressed: onWrite, child: const Text('Write the report')),
           ] else ...[
-            Text(r.text, style: AppType.body),
+            CoachText(r.text),
             if (!r.byCoach) ...[
               const SizedBox(height: Space.s),
               Text(
@@ -389,5 +359,32 @@ class _MuscleSetsCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The week in numbers, as a small table: this week against the week before
+/// where that is known.
+class _WeekTable extends StatelessWidget {
+  const _WeekTable({required this.stats});
+  final WeekStats stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final change = stats.previousTotalSets == 0
+        ? ''
+        : ' (${stats.totalSets >= stats.previousTotalSets ? '+' : ''}'
+              '${stats.totalSets - stats.previousTotalSets})';
+    final rows = [
+      '| | This week |',
+      '| Days trained | ${stats.days} |',
+      '| Sets | ${stats.totalSets}$change |',
+      if (stats.previousTotalSets > 0) '| Sets the week before | ${stats.previousTotalSets} |',
+      '| Records | ${stats.records.length} |',
+      if (stats.averageForm != null) '| Camera form | ${stats.averageForm} |',
+      if (stats.foodDays > 0 && stats.proteinTarget != null)
+        '| Protein target hit | ${stats.proteinDaysHit} of ${stats.foodDays} days |',
+      if (stats.averageKcal != null) '| Average calories | ${stats.averageKcal} kcal |',
+    ];
+    return SoftCard(child: CoachText(rows.join('\n')));
   }
 }

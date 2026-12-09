@@ -103,10 +103,21 @@ class DietProfile {
 /// 10. Protein: 2.0 g per kg of bodyweight when losing fat (to keep muscle),
 /// 1.8 when building, 1.6 to maintain; rounded to 5. Either can be overridden.
 class DietTargets {
-  const DietTargets({required this.calories, required this.protein, required this.maintenance});
+  const DietTargets({
+    required this.calories,
+    required this.protein,
+    required this.maintenance,
+    this.fat = 0,
+    this.carbs = 0,
+  });
 
   final int calories;
   final int protein;
+
+  /// Grams a day: fat at a quarter of calories, carbs the calories left
+  /// after protein and fat. Rounded to 5.
+  final int fat;
+  final int carbs;
 
   /// Calories that keep weight steady, for reference.
   final int maintenance;
@@ -127,10 +138,16 @@ class DietTargets {
       DietGoal.maintain => maintenance,
       DietGoal.gain => maintenance * 1.1,
     };
+    final calories = p.calorieOverride ?? (adjusted / 10).round() * 10;
+    final protein = p.proteinOverride ?? (p.weightKg * proteinPerKg(p.goal) / 5).round() * 5;
+    final fat = (calories * 0.25 / 9 / 5).round() * 5;
+    final carbs = (((calories - protein * 4 - fat * 9) / 4).clamp(0, 2000) / 5).round() * 5;
     return DietTargets(
-      calories: p.calorieOverride ?? (adjusted / 10).round() * 10,
-      protein: p.proteinOverride ?? (p.weightKg * proteinPerKg(p.goal) / 5).round() * 5,
+      calories: calories,
+      protein: protein,
       maintenance: (maintenance / 10).round() * 10,
+      fat: fat,
+      carbs: carbs,
     );
   }
 }

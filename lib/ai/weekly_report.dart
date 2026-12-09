@@ -17,6 +17,7 @@ class WeekStats {
   const WeekStats({
     required this.weekStart,
     required this.dayTypes,
+    this.dayDates = const [],
     required this.totalSets,
     required this.previousTotalSets,
     required this.setsByMuscle,
@@ -36,6 +37,9 @@ class WeekStats {
 
   /// One per training day, in order: "Chest and triceps day".
   final List<String> dayTypes;
+
+  /// The dates of [dayTypes], in the same order.
+  final List<DateTime> dayDates;
   final int totalSets;
   final int previousTotalSets;
   final Map<MuscleGroup, double> setsByMuscle;
@@ -155,6 +159,7 @@ class WeekStats {
     return WeekStats(
       weekStart: weekStart,
       dayTypes: [for (final d in days) activity[d]!.focus.label],
+      dayDates: [...days],
       totalSets: weekEvents.fold(0, (t, e) => t + e.sets),
       previousTotalSets: prevEvents.fold(0, (t, e) => t + e.sets),
       setsByMuscle: sets,
@@ -293,21 +298,29 @@ Future<WeeklyReport> writeWeeklyReport(WeekStats stats, {CoachAi? ai}) async {
     );
   }
   try {
-    final text = await coach.complete(
+    final raw = await coach.complete(
+      json: true,
       system:
-          'You are the coach in Plumb, a workout app. Write the weekly report from the '
-          'FACTS. Speak to the user as "you"; never say "I" or "we". Use only the FACTS: no other '
-          'numbers, exercises or muscles. Write exactly three short paragraphs of one or two '
-          'sentences each, about 80 words in total, friendly and plain, no headings or lists: '
-          '1) the week: days trained, total sets and the change from last week if given; '
-          '2) what went well: the records, and the camera form score only if it is in the '
-          'FACTS, and the diet line if it is in the FACTS; 3) next week: suggest training the '
-          'muscles in focus_next_week more, using the note in brackets, and if the diet line '
-          'shows protein was missed on most days, one short tip to eat more protein. Do not '
-          'suggest numbers of sets.',
+          'You are the coach in Plumb, a workout app. Sum up the week from the FACTS in three '
+          'short points. Reply with JSON only: {"win": string, "missed": string, "next": '
+          'string}. Each is ONE plain sentence under 16 words, speaking to the user as "you". '
+          'win: the best thing (records, more sets than last week, good form or diet only if in '
+          'the FACTS). missed: the main gap (focus_next_week, or protein missed on most days if '
+          'the diet line shows it). next: one concrete focus for next week. Use only the FACTS; '
+          'no other numbers, exercises or muscles; no set counts to aim for.',
       prompt: 'FACTS:\n${const JsonEncoder.withIndent(' ').convert(stats.promptFacts())}',
       temperature: 0.1,
     );
+    final points = firstJsonObject(raw);
+    final text = points == null
+        ? raw
+        : [
+            if (points['win'] case final String w when w.trim().isNotEmpty) '• Win: ${w.trim()}',
+            if (points['missed'] case final String m when m.trim().isNotEmpty)
+              '• Missed: ${m.trim()}',
+            if (points['next'] case final String n when n.trim().isNotEmpty)
+              '• Next week: ${_withoutLead(n, 'next week')}',
+          ].join('\n');
     return WeeklyReport(
       weekStart: stats.weekStart,
       stats: stats.toJson(),
@@ -322,4 +335,14 @@ Future<WeeklyReport> writeWeeklyReport(WeekStats stats, {CoachAi? ai}) async {
       byCoach: false,
     );
   }
+}
+
+/// [text] without a leading [lead] the label already says ("Next week, train
+/// chest" → "Train chest").
+String _withoutLead(String text, String lead) {
+  final t = text.trim();
+  final m = RegExp('^${RegExp.escape(lead)}[,:]?\s+', caseSensitive: false).firstMatch(t);
+  if (m == null) return t;
+  final rest = t.substring(m.end);
+  return rest.isEmpty ? t : '${rest[0].toUpperCase()}${rest.substring(1)}';
 }

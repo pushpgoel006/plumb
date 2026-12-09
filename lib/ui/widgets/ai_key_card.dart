@@ -108,7 +108,7 @@ class _AiKeyCardState extends State<AiKeyCard> {
           children: [
             Row(
               children: [
-                Icon(Icons.auto_awesome_rounded, color: Palette.accent),
+                Icon(Icons.auto_awesome_rounded, color: Palette.accent2),
                 const SizedBox(width: Space.s),
                 Expanded(child: Text('AI', style: AppType.heading)),
                 if (_busy)

@@ -11,6 +11,8 @@ class ScannedFood {
     required this.name,
     required this.kcal100,
     required this.protein100,
+    this.fat100,
+    this.carbs100,
     this.servingGrams,
     this.servingText,
   });
@@ -18,6 +20,8 @@ class ScannedFood {
   final String name;
   final double kcal100;
   final double protein100;
+  final double? fat100;
+  final double? carbs100;
   final double? servingGrams;
   final String? servingText;
 
@@ -48,6 +52,8 @@ class ScannedFood {
       name: name.isEmpty ? 'Scanned food' : name,
       kcal100: kcal,
       protein100: protein,
+      fat100: num_(n['fat_100g']),
+      carbs100: num_(n['carbohydrates_100g']),
       servingGrams: serving != null && serving > 0 ? serving : null,
       servingText: p['serving_size'] is String && (p['serving_size']! as String).trim().isNotEmpty
           ? (p['serving_size']! as String).trim()

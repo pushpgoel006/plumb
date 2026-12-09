@@ -82,8 +82,11 @@ class CoachAi {
       'anything else, reply with one sentence saying you can only help with their training '
       'and diet in Plumb.\n'
       '- Do not diagnose injuries. If they mention pain, tell them to stop and see a professional.\n'
-      '- Answer in under 90 words, in plain language, with no headings. Write plain text: no '
-      'markdown, asterisks or bold. For a list, start each line with "• ".\n\n'
+      '- Keep it short: at most 4 bullet points or 3 sentences, under 90 words, no headings, '
+      'no asterisks or bold. For a list, start each line with "• ". When comparing numbers '
+      '(days, exercises, weights, sets), use one small table instead of a list, written as '
+      'lines like "| Day | Workout |", "|---|---|", "| Mon | Chest |": at most 3 columns and '
+      '7 rows, with one short sentence after it.\n\n'
       'TRAINING DATA:\n${snapshot.json}';
 
   /// True when the model can be reached. With a Groq key that is assumed;

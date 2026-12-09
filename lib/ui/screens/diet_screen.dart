@@ -19,14 +19,12 @@ import 'add_food_screen.dart';
 import 'diet_setup_screen.dart';
 
 class _DietData {
-  const _DietData(this.entries, this.weighIns, this.proteinFoods, this.usage);
+  const _DietData(this.entries, this.weighIns);
+
+  /// The day's food, with fat and carbs filled in from the food list for
+  /// entries logged before those were tracked.
   final List<FoodLogEntry> entries;
   final List<WeighIn> weighIns;
-
-  /// Foods to draw protein ideas from: your own and ones you have logged,
-  /// plus the staples.
-  final List<FoodItem> proteinFoods;
-  final Map<String, int> usage;
 }
 
 /// Diet: calories and protein against your targets for a day, the meals that
@@ -75,18 +73,14 @@ class _DietScreenState extends State<DietScreen> {
     final store = AppScope.storeOf(context);
     final (from, until) = dietDayRange(_day);
     final catalog = await FoodCatalog.load();
-    final usage = await store.foodUsage();
     final custom = await store.customFoods();
-    return _DietData(
-      await store.foodLog(since: from, until: until),
-      await store.bodyweights(since: _day.subtract(const Duration(days: 60))),
-      [
-        ...custom,
-        for (final f in catalog.builtIn)
-          if (f.common || usage.containsKey(f.id)) f,
-      ],
-      usage,
-    );
+    final byId = {
+      for (final f in [...catalog.builtIn, ...custom]) f.id: f,
+    };
+    final entries = await store.foodLog(since: from, until: until);
+    return _DietData([
+      for (final e in entries) e.withMacrosFrom(byId[e.foodId]),
+    ], await store.bodyweights(since: _day.subtract(const Duration(days: 60))));
   }
 
   /// "Not now" on the calorie suggestion hides it until the app restarts.
@@ -104,33 +98,6 @@ class _DietScreenState extends State<DietScreen> {
       ),
     );
     widget.onChanged();
-  }
-
-  /// Logs a protein idea now, in the meal for this time of day.
-  Future<void> _addIdea(ProteinIdea idea) async {
-    final store = AppScope.storeOf(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final now = DateTime.now();
-    final entry = FoodLogEntry.of(idea.food, at: now, meal: Meal.at(now), amount: idea.amount);
-    final id = await store.addFood(entry);
-    _reload();
-    widget.onChanged();
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('Added ${idea.text} to ${entry.meal.label.toLowerCase()}.'),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () async {
-              await store.deleteFood(id);
-              _reload();
-              widget.onChanged();
-            },
-          ),
-        ),
-      );
   }
 
   void _reload() => setState(() {
@@ -293,19 +260,7 @@ class _DietScreenState extends State<DietScreen> {
               if (profile == null)
                 _SetupCard(onTap: _setup)
               else
-                _TargetsCard(
-                  totals: totals,
-                  targets: targets!,
-                  goal: profile.goal,
-                  ideas: _isToday && data != null
-                      ? proteinIdeas(
-                          targets.protein - totals.protein,
-                          data.proteinFoods,
-                          usage: data.usage,
-                        )
-                      : const [],
-                  onIdea: _addIdea,
-                ),
+                _TargetsCard(totals: totals, targets: targets!, goal: profile.goal),
               if (profile != null && _isToday && data != null && !_adjustDismissed)
                 if (suggestCalorieAdjustment(profile, data.weighIns, _day) case final adj?) ...[
                   const SizedBox(height: Space.m),
@@ -374,22 +329,12 @@ class _SetupCard extends StatelessWidget {
   }
 }
 
-/// Two rings: calories and protein against the day's targets.
+/// Two rings, calories and protein, with carbs and fat under them.
 class _TargetsCard extends StatelessWidget {
-  const _TargetsCard({
-    required this.totals,
-    required this.targets,
-    required this.goal,
-    this.ideas = const [],
-    required this.onIdea,
-  });
+  const _TargetsCard({required this.totals, required this.targets, required this.goal});
   final Totals totals;
   final DietTargets targets;
   final DietGoal goal;
-
-  /// Ways to close the protein gap; tap one to log it.
-  final List<ProteinIdea> ideas;
-  final ValueChanged<ProteinIdea> onIdea;
 
   @override
   Widget build(BuildContext context) {
@@ -421,31 +366,28 @@ class _TargetsCard extends StatelessWidget {
               ),
             ],
           ),
-          if (ideas.isNotEmpty) ...[
-            const SizedBox(height: Space.m),
-            Text('Close the protein gap, tap to add:', style: AppType.small),
-            const SizedBox(height: Space.s),
-            Wrap(
-              spacing: Space.s,
-              runSpacing: Space.s,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final i in ideas)
-                  ActionChip(
-                    onPressed: () => onIdea(i),
-                    avatar: Icon(Icons.add_rounded, size: 16, color: Palette.accent),
-                    label: Text('${i.text} · ${i.protein.round()} g'),
-                    labelStyle: AppType.small.copyWith(
-                      color: Palette.slate,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    backgroundColor: Palette.chalk,
-                    side: BorderSide.none,
-                    shape: const StadiumBorder(),
-                  ),
-              ],
-            ),
-          ],
+          const SizedBox(height: Space.l),
+          Row(
+            children: [
+              Expanded(
+                child: _MacroBar(
+                  label: 'Carbs',
+                  value: totals.carbs,
+                  target: targets.carbs.toDouble(),
+                  color: Palette.accent2,
+                ),
+              ),
+              const SizedBox(width: Space.l),
+              Expanded(
+                child: _MacroBar(
+                  label: 'Fat',
+                  value: totals.fat,
+                  target: targets.fat.toDouble(),
+                  color: Palette.graphite,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -765,4 +707,52 @@ class _WeightPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_WeightPainter old) => old.values != values;
+}
+
+/// "Carbs 120 / 280 g" over a thin bar.
+class _MacroBar extends StatelessWidget {
+  const _MacroBar({
+    required this.label,
+    required this.value,
+    required this.target,
+    required this.color,
+  });
+  final String label;
+  final double value;
+  final double target;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = target <= 0 ? 0.0 : (value / target).clamp(0.0, 1.0);
+    return Semantics(
+      label: '$label ${value.round()} of ${target.round()} grams',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(label, style: AppType.bodyStrong),
+              const Spacer(),
+              Text(
+                '${value.round()} / ${target.round()} g',
+                style: AppType.small.copyWith(fontSize: 12),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.xs),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: f,
+              minHeight: 8,
+              color: color,
+              backgroundColor: Palette.inset,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

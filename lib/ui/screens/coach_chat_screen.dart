@@ -6,6 +6,7 @@ import '../../app.dart';
 import '../../engine/exercise.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/coach_text.dart';
 
 /// Chat with the AI coach. It only sees your own training data and only
 /// talks about it. The model runs locally on your PC.
@@ -233,7 +234,7 @@ class _Bubble extends StatelessWidget {
           ),
           boxShadow: fromUser ? null : Shadows.card,
         ),
-        child: SelectableText(text, style: AppType.body),
+        child: fromUser ? SelectableText(text, style: AppType.body) : CoachText(text),
       ),
     );
   }

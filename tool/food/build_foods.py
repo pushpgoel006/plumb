@@ -60,6 +60,8 @@ for r in it:
     name = clean(r[ix['food_name']])
     kcal = num(r[ix['unit_serving_energy_kcal']])
     prot = num(r[ix['unit_serving_protein_g']])
+    fat = num(r[ix['unit_serving_fat_g']])
+    carb = num(r[ix['unit_serving_carb_g']])
     if not name or kcal is None or prot is None or kcal <= 0:
         continue
     unit = clean(r[ix['servings_unit']]) or 'serving'
@@ -76,6 +78,8 @@ for r in it:
         'u': unit,
         'k': round(kcal),
         'p': round(prot, 1),
+        'f': round(fat or 0, 1),
+        'cb': round(carb or 0, 1),
         'c': 1 if clean(r[ix['food_name']]) in {clean(x) for x in COMMON_INDB} else 0,
     })
 
@@ -160,10 +164,10 @@ with open(f'{sr_dir}/food.csv', encoding='utf-8') as f:
 wanted = {foods_csv[d]: (name, d, por, c) for name, d, por, c in USDA if d in foods_csv}
 missing = [d for _, d, _, _ in USDA if d not in foods_csv]
 
-nut = {}  # fdc_id -> {1008: kcal, 1003: protein} per 100 g
+nut = {}  # fdc_id -> {1008: kcal, 1003: protein, 1004: fat, 1005: carbs} per 100 g
 with open(f'{sr_dir}/food_nutrient.csv', encoding='utf-8') as f:
     for r in csv.DictReader(f):
-        if r['fdc_id'] in wanted and r['nutrient_id'] in ('1008', '1003'):
+        if r['fdc_id'] in wanted and r['nutrient_id'] in ('1008', '1003', '1004', '1005'):
             nut.setdefault(r['fdc_id'], {})[r['nutrient_id']] = float(r['amount'])
 
 units = {}
@@ -197,31 +201,35 @@ for fid, (name, desc, por, common) in wanted.items():
         'g': round(grams, 1),
         'k': round(k100 * grams / 100),
         'p': round(p100 * grams / 100, 1),
+        'f': round(n.get('1004', 0) * grams / 100, 1),
+        'cb': round(n.get('1005', 0) * grams / 100, 1),
         'c': common,
     })
 
 # --- 3. Staples USDA lacks: typical label values --------------------------------
+# (name, unit, grams, kcal, protein, common, fat, carbs)
 TYPICAL = [
-    ('Whey protein', '1 scoop (30 g)', 30, 120, 24, 1),
-    ('Soya chunks, dry', '100 g', 100, 345, 52, 1),
-    ('Paneer', '100 g', 100, 265, 18.3, 1),
-    ('Protein bar', '1 bar (60 g)', 60, 210, 20, 0),
-    ('Sattu (roasted gram flour)', '100 g', 100, 406, 22, 0),
-    ('Makhana (fox nuts)', '1 cup (30 g)', 30, 105, 3, 0),
+    ('Whey protein', '1 scoop (30 g)', 30, 120, 24, 1, 1.5, 3),
+    ('Soya chunks, dry', '100 g', 100, 345, 52, 1, 0.5, 33),
+    ('Paneer', '100 g', 100, 265, 18.3, 1, 20.8, 1.2),
+    ('Protein bar', '1 bar (60 g)', 60, 210, 20, 0, 7, 20),
+    ('Sattu (roasted gram flour)', '100 g', 100, 406, 22, 0, 7, 65),
+    ('Makhana (fox nuts)', '1 cup (30 g)', 30, 105, 3, 0, 0.1, 23),
     # Fried staples, replacing the INDB entries that count all the frying oil.
-    ('Poori', '1 poori', 25, 100, 2, 1),
-    ('Samosa, potato', '1 samosa', 70, 260, 4, 1),
-    ('Pakora, mixed vegetable', '1 plate (6 pieces)', 100, 300, 7, 0),
-    ('Medu vada', '1 vada', 50, 140, 4, 0),
-    ('Bhatura', '1 bhatura', 80, 300, 6, 0),
-    ('Aloo tikki', '1 tikki', 60, 150, 2.5, 0),
-    ('Kachori', '1 kachori', 50, 190, 3.5, 0),
-    ('Gulab jamun', '1 piece', 40, 150, 2, 0),
-    ('Vegetable cutlet', '1 cutlet', 50, 110, 2, 0),
+    ('Poori', '1 poori', 25, 100, 2, 1, 5, 12),
+    ('Samosa, potato', '1 samosa', 70, 260, 4, 1, 15, 27),
+    ('Pakora, mixed vegetable', '1 plate (6 pieces)', 100, 300, 7, 0, 18, 27),
+    ('Medu vada', '1 vada', 50, 140, 4, 0, 7, 15),
+    ('Bhatura', '1 bhatura', 80, 300, 6, 0, 14, 37),
+    ('Aloo tikki', '1 tikki', 60, 150, 2.5, 0, 8, 18),
+    ('Kachori', '1 kachori', 50, 190, 3.5, 0, 11, 19),
+    ('Gulab jamun', '1 piece', 40, 150, 2, 0, 6, 22),
+    ('Vegetable cutlet', '1 cutlet', 50, 110, 2, 0, 5, 14),
 ]
-for name, unit, g, k, p, c in TYPICAL:
+for name, unit, g, k, p, c, fat, carb in TYPICAL:
     foods.append({'i': 'ty:' + re.sub(r'[^a-z]+', '_', name.lower()).strip('_'),
-                  'n': name, 'u': unit, 'g': g, 'k': k, 'p': p, 'c': c, 't': 1})
+                  'n': name, 'u': unit, 'g': g, 'k': k, 'p': p, 'f': fat, 'cb': carb,
+                  'c': c, 't': 1})
 
 foods.sort(key=lambda f: (-f['c'], f['n'].lower()))
 with open(out_path, 'w', encoding='utf-8') as f:

@@ -175,7 +175,7 @@ class WorkoutStore {
     final path = p.join(await getDatabasesPath(), 'plumb.db');
     final db = await openDatabase(
       path,
-      version: 7,
+      version: 8,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, from, _) async {
         if (from < 2) await _createLogTables(db);
@@ -184,6 +184,7 @@ class WorkoutStore {
         if (from < 5) await _createDietTables(db);
         if (from < 6) await _createPhotoTable(db);
         if (from < 7) await _createV7Columns(db);
+        if (from < 8) await _createV8Columns(db);
       },
       onCreate: (db, _) async {
         await _createLogTables(db);
@@ -214,9 +215,18 @@ class WorkoutStore {
         await _createDietTables(db);
         await _createPhotoTable(db);
         await _createV7Columns(db);
+        await _createV8Columns(db);
       },
     );
     return WorkoutStore._(db);
+  }
+
+  /// Version 8: fat and carbs in the food log, your foods and saved meals.
+  static Future<void> _createV8Columns(DatabaseExecutor db) async {
+    for (final t in ['food_log', 'custom_foods', 'saved_meal_items']) {
+      await db.execute('ALTER TABLE $t ADD COLUMN fat REAL');
+      await db.execute('ALTER TABLE $t ADD COLUMN carbs REAL');
+    }
   }
 
   /// Version 7: drop sets in the gym log.
@@ -480,6 +490,8 @@ class WorkoutStore {
     'amount_text': e.amountText,
     'kcal': e.kcal,
     'protein': e.protein,
+    'fat': e.fat,
+    'carbs': e.carbs,
   });
 
   Future<void> deleteFood(int id) => _db.delete('food_log', where: 'id = ?', whereArgs: [id]);
@@ -504,6 +516,8 @@ class WorkoutStore {
     amountText: r['amount_text'] as String,
     kcal: (r['kcal'] as num).toDouble(),
     protein: (r['protein'] as num).toDouble(),
+    fat: (r['fat'] as num?)?.toDouble(),
+    carbs: (r['carbs'] as num?)?.toDouble(),
   );
 
   /// How often each food was logged in the last [days] days.
@@ -537,6 +551,8 @@ class WorkoutStore {
           kcal: (r['kcal'] as num).toDouble(),
           protein: (r['protein'] as num).toDouble(),
           grams: (r['grams'] as num?)?.toDouble(),
+          fat: (r['fat'] as num?)?.toDouble(),
+          carbs: (r['carbs'] as num?)?.toDouble(),
         ),
     ];
   }
@@ -547,6 +563,8 @@ class WorkoutStore {
     required double kcal,
     required double protein,
     double? grams,
+    double? fat,
+    double? carbs,
   }) async {
     final id = await _db.insert('custom_foods', {
       'name': name,
@@ -554,6 +572,8 @@ class WorkoutStore {
       'kcal': kcal,
       'protein': protein,
       'grams': grams,
+      'fat': fat,
+      'carbs': carbs,
       'created_at': DateTime.now().millisecondsSinceEpoch,
     });
     return FoodItem(
@@ -563,6 +583,8 @@ class WorkoutStore {
       kcal: kcal,
       protein: protein,
       grams: grams,
+      fat: fat,
+      carbs: carbs,
     );
   }
 
@@ -583,6 +605,8 @@ class WorkoutStore {
               amountText: r['amount_text'] as String,
               kcal: (r['kcal'] as num).toDouble(),
               protein: (r['protein'] as num).toDouble(),
+              fat: (r['fat'] as num?)?.toDouble(),
+              carbs: (r['carbs'] as num?)?.toDouble(),
             ),
           );
     }
@@ -612,6 +636,8 @@ class WorkoutStore {
           'amount_text': e.amountText,
           'kcal': e.kcal,
           'protein': e.protein,
+          'fat': e.fat,
+          'carbs': e.carbs,
         });
       }
       return id;
@@ -677,7 +703,7 @@ class WorkoutStore {
   Future<Map<String, Object?>> exportAll() async {
     return {
       'format': backupFormat,
-      'version': 7,
+      'version': 8,
       'exported_at': DateTime.now().toIso8601String(),
       'tables': {for (final t in backupTables) t: await _db.query(t)},
     };

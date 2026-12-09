@@ -437,7 +437,7 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.auto_awesome_rounded, size: 18, color: Palette.accent),
+                      Icon(Icons.auto_awesome_rounded, size: 18, color: Palette.accent2),
                       const SizedBox(width: Space.s),
                       Text('Coach’s take', style: AppType.bodyStrong),
                     ],

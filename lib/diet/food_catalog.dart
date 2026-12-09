@@ -23,6 +23,8 @@ class FoodItem {
     required this.protein,
     this.grams,
     this.common = false,
+    this.fat,
+    this.carbs,
   });
 
   /// "in:ASC001", "us:173424", "ty:whey_protein", "my:12".
@@ -33,6 +35,11 @@ class FoodItem {
   final String unit;
   final double kcal;
   final double protein;
+
+  /// Fat and carbohydrate in grams for one unit; null for foods added before
+  /// they were tracked.
+  final double? fat;
+  final double? carbs;
 
   /// Weight of one unit, when known; lets the food be logged in grams.
   final double? grams;
@@ -63,6 +70,8 @@ class FoodItem {
     protein: (j['p']! as num).toDouble(),
     grams: (j['g'] as num?)?.toDouble(),
     common: j['c'] == 1,
+    fat: (j['f'] as num?)?.toDouble(),
+    carbs: (j['cb'] as num?)?.toDouble(),
   );
 }
 

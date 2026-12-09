@@ -23,7 +23,7 @@ abstract final class AppType {
   static TextStyle get counter => _style(112, FontWeight.w800, 0.9, spacing: -4);
 
   /// One per screen: the headline.
-  static TextStyle get display => _style(40, FontWeight.w700, 1.05, spacing: -0.6);
+  static TextStyle get display => _style(40, FontWeight.w700, 1.15, spacing: -0.6);
 
   /// Exercise names, set results, big numbers in cards.
   static TextStyle get title => _style(26, FontWeight.w700, 1.1, spacing: -0.3);

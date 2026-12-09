@@ -110,4 +110,9 @@ void main() {
       'This week:\n• Monday – Chest – bench\n• Tuesday\nNext',
     );
   });
+
+  test('markdown tables survive the plain-text cleanup', () {
+    const table = '| Day | Workout |\n|---|---|\n| Mon | Chest |';
+    expect(plainText('**Week**\n$table'), 'Week\n$table');
+  });
 }

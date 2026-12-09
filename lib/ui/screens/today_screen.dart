@@ -568,7 +568,10 @@ class _GoalCard extends StatelessWidget {
                             height: 34,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: trained ? Palette.accent : Palette.inset,
+                              // Gold once the week's goal is met, like the logo's top plate.
+                              color: trained
+                                  ? (c.metThisWeek ? Palette.accent2 : Palette.accent)
+                                  : Palette.inset,
                               border: isToday ? Border.all(color: Palette.slate, width: 2) : null,
                             ),
                             child: trained

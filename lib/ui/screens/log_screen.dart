@@ -864,7 +864,7 @@ class _RoutinesSection extends StatelessWidget {
           children: [
             TextButton.icon(
               onPressed: onPlan,
-              icon: const Icon(Icons.auto_awesome_rounded, size: 20),
+              icon: Icon(Icons.auto_awesome_rounded, size: 20, color: Palette.accent2),
               label: const Text('Make a plan with AI'),
             ),
             if (canSaveToday)
@@ -910,7 +910,7 @@ class _RoutineCard extends StatelessWidget {
                     Flexible(child: Text(routine.name, style: AppType.heading)),
                     if (routine.source == 'ai') ...[
                       const SizedBox(width: Space.s),
-                      Icon(Icons.auto_awesome_rounded, size: 16, color: Palette.accent),
+                      Icon(Icons.auto_awesome_rounded, size: 16, color: Palette.accent2),
                     ],
                   ],
                 ),

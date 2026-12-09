@@ -108,7 +108,7 @@ class _DailyTipState extends State<DailyTip> {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Icon(Icons.auto_awesome_rounded, size: 16, color: Palette.accent),
+            child: Icon(Icons.auto_awesome_rounded, size: 16, color: Palette.accent2),
           ),
           const SizedBox(width: Space.s),
           Expanded(

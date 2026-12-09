@@ -52,6 +52,8 @@ class FoodLogEntry {
     required this.amountText,
     required this.kcal,
     required this.protein,
+    this.fat,
+    this.carbs,
   });
 
   final int? id;
@@ -64,6 +66,10 @@ class FoodLogEntry {
   final String amountText;
   final double kcal;
   final double protein;
+
+  /// Grams of fat and carbohydrate; null when not known (older entries).
+  final double? fat;
+  final double? carbs;
 
   /// [amount] units of [food], or [grams] of it when it has a weight.
   factory FoodLogEntry.of(
@@ -84,6 +90,27 @@ class FoodLogEntry {
           : '${_trim(amount)} ${food.unitText.replaceFirst(RegExp(r'^1 '), '')}',
       kcal: food.kcal * factor,
       protein: food.protein * factor,
+      fat: food.fat == null ? null : food.fat! * factor,
+      carbs: food.carbs == null ? null : food.carbs! * factor,
+    );
+  }
+
+  /// This entry with fat and carbs worked out from [food] when they are
+  /// missing, scaled by the calories eaten.
+  FoodLogEntry withMacrosFrom(FoodItem? food) {
+    if ((fat != null && carbs != null) || food == null || food.kcal <= 0) return this;
+    final factor = kcal / food.kcal;
+    return FoodLogEntry(
+      id: id,
+      at: at,
+      meal: meal,
+      foodId: foodId,
+      name: name,
+      amountText: amountText,
+      kcal: kcal,
+      protein: protein,
+      fat: fat ?? (food.fat == null ? null : food.fat! * factor),
+      carbs: carbs ?? (food.carbs == null ? null : food.carbs! * factor),
     );
   }
 
@@ -96,6 +123,8 @@ class FoodLogEntry {
     amountText: amountText,
     kcal: kcal,
     protein: protein,
+    fat: fat,
+    carbs: carbs,
   );
 }
 
@@ -112,14 +141,20 @@ class SavedMeal {
   double get protein => items.fold(0, (t, e) => t + e.protein);
 }
 
-/// Calories and protein over a set of entries.
+/// Calories, protein, fat and carbs over a set of entries.
 class Totals {
-  const Totals(this.kcal, this.protein);
+  const Totals(this.kcal, this.protein, {this.fat = 0, this.carbs = 0});
   final double kcal;
   final double protein;
+  final double fat;
+  final double carbs;
 
-  static Totals of(Iterable<FoodLogEntry> entries) =>
-      Totals(entries.fold(0, (t, e) => t + e.kcal), entries.fold(0, (t, e) => t + e.protein));
+  static Totals of(Iterable<FoodLogEntry> entries) => Totals(
+    entries.fold(0, (t, e) => t + e.kcal),
+    entries.fold(0, (t, e) => t + e.protein),
+    fat: entries.fold(0, (t, e) => t + (e.fat ?? 0)),
+    carbs: entries.fold(0, (t, e) => t + (e.carbs ?? 0)),
+  );
 }
 
 /// One bodyweight reading.

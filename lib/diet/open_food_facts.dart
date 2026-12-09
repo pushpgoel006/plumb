@@ -35,10 +35,14 @@ class ScannedFood {
     if (kcal == null && kj != null) kcal = kj / 4.184;
     final protein = num_(n['proteins_100g']) ?? 0;
     if (kcal == null || kcal <= 0) return null;
-    final name = [
-      if (p['brands'] case final String b when b.trim().isNotEmpty) b.split(',').first.trim(),
-      if (p['product_name'] case final String n when n.trim().isNotEmpty) n.trim(),
-    ].join(' ');
+    final product = p['product_name'] is String ? (p['product_name']! as String).trim() : '';
+    final brand = p['brands'] is String ? (p['brands']! as String).split(',').first.trim() : '';
+    // Many names already start with the brand ("RiteBite Max Protein…").
+    final name = brand.isEmpty || product.toLowerCase().startsWith(brand.toLowerCase())
+        ? product
+        : product.isEmpty
+        ? brand
+        : '$brand $product';
     final serving = num_(p['serving_quantity']);
     return ScannedFood(
       name: name.isEmpty ? 'Scanned food' : name,

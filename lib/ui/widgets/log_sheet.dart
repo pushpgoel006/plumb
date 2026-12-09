@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+
+import '../../ai/ai_settings.dart';
+import '../../ai/coach_ai.dart' show CoachUnavailable;
+import '../../ai/voice.dart';
+import 'voice_sheet.dart';
 import 'package:intl/intl.dart';
 
 import '../../data/workout_store.dart';
@@ -82,6 +87,28 @@ class _LogSheetState extends State<_LogSheet> {
       id = await widget.store.addLogEntry(widget.exercise.id, widget.at ?? DateTime.now(), sets);
     }
     if (mounted) Navigator.of(context).pop(id);
+  }
+
+  /// Fills the sets from speech: "80 for 8, then 70 for 10, drop to 50 for 12".
+  Future<void> _voice() async {
+    final said = await listenForText(
+      context,
+      example: '"80 for 8, then 70 for 10, drop to 50 for 12"',
+    );
+    if (said == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final sets = await parseSpokenSets(said, widget.exercise);
+      if (!mounted) return;
+      if (sets.isEmpty) {
+        messenger.showSnackBar(SnackBar(content: Text('Heard "$said" but found no sets in it.')));
+        return;
+      }
+      _sets.fillFrom(sets);
+      messenger.showSnackBar(SnackBar(content: Text('Heard "$said". Check the sets, then save.')));
+    } on CoachUnavailable catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   @override
@@ -178,7 +205,18 @@ class _LogSheetState extends State<_LogSheet> {
                 ),
               ),
             ],
-            const SizedBox(height: Space.xl),
+            const SizedBox(height: Space.l),
+            if (groqKey.value != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _voice,
+                  icon: const Icon(Icons.mic_none_rounded, size: 20),
+                  label: const Text('Say your sets'),
+                ),
+              )
+            else
+              const SizedBox(height: Space.s),
             SetsEditor(controller: _sets, hints: last?.sets ?? const [], exercise: ex),
             const SizedBox(height: Space.s),
             if (widget.editing == null)

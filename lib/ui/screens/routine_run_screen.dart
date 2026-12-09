@@ -1,6 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../ai/ai_settings.dart';
+import '../../ai/coach_ai.dart' show CoachUnavailable;
+import '../../ai/workout_recap.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../app.dart';
@@ -47,6 +51,9 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
   final _last = <String, LogEntry?>{};
   final _started = DateTime.now();
   int _records = 0;
+
+  /// The coach's short review, written when the workout finishes (with Groq).
+  Future<String>? _recap;
 
   int? _workoutId;
   int _step = 0;
@@ -189,6 +196,17 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
         await store.discardEmptyWorkout(id);
       } else {
         await store.finishWorkout(id);
+        if (groqKey.value != null) {
+          _recap = writeWorkoutRecap(
+            [
+              for (var i = 0; i < _items.length; i++)
+                if (_logged[i] case final LogEntry e)
+                  (exercise: _exercises[i], today: e, before: _last[_exercises[i].id]),
+            ],
+            records: _records,
+            minutes: DateTime.now().difference(_started).inMinutes,
+          );
+        }
       }
     }
     if (mounted) setState(() => _finished = true);
@@ -409,6 +427,37 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
               ],
             ),
           ),
+        if (_recap != null) ...[
+          const SizedBox(height: Space.m),
+          SoftCard(
+            child: FutureBuilder<String>(
+              future: _recap,
+              builder: (context, snap) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.auto_awesome_rounded, size: 18, color: Palette.accent),
+                      const SizedBox(width: Space.s),
+                      Text('Coach’s take', style: AppType.bodyStrong),
+                    ],
+                  ),
+                  const SizedBox(height: Space.s),
+                  Text(
+                    snap.hasData
+                        ? snap.data!
+                        : snap.hasError
+                        ? (snap.error is CoachUnavailable
+                              ? (snap.error! as CoachUnavailable).message
+                              : 'The recap couldn’t be written this time.')
+                        : 'Looking at today against last time…',
+                    style: AppType.body,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: Space.l),
         for (final (ex, entry) in done)
           Padding(

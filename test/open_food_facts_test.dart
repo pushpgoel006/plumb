@@ -32,4 +32,16 @@ void main() {
     expect(f.servingGrams, isNull);
     expect(ScannedFood.fromJson({'status': 0}), isNull);
   });
+
+  test('a brand already in the name is not repeated', () {
+    final f = ScannedFood.fromJson({
+      'status': 1,
+      'product': {
+        'product_name': 'RiteBite Max Protein Bar',
+        'brands': 'RiteBite',
+        'nutriments': {'energy-kcal_100g': 430, 'proteins_100g': 30},
+      },
+    })!;
+    expect(f.name, 'RiteBite Max Protein Bar');
+  });
 }

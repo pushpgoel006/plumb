@@ -15,6 +15,7 @@ import '../widgets/anatomy_model.dart';
 import '../widgets/front_back_switch.dart';
 import '../widgets/muscle_sheet.dart';
 import '../widgets/soft_card.dart';
+import '../widgets/daily_tip.dart';
 import '../widgets/weekly_report_card.dart';
 import '../../diet/diet_log.dart';
 import '../../diet/targets.dart';
@@ -210,6 +211,15 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
                 onMuscle: (m) => _tapMuscle(data, m),
               ),
               const SizedBox(height: Space.l),
+              DailyTip(
+                suggestion: data.suggestion,
+                recovery: data.recovery,
+                daysThisWeek: Consistency.of(
+                  {for (final e in data.events) dayOf(e.at)},
+                  weeklyGoal.value,
+                  DateTime.now(),
+                ).daysThisWeek,
+              ),
               _SuggestionCard(suggestion: data.suggestion, onStart: () => _start(data.suggestion)),
               const SizedBox(height: Space.l),
               _DietLine(eaten: data.eaten, onTap: widget.onOpenDiet),

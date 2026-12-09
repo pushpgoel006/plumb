@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Fonts and the AI coach are fetched over the network. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Voice logging (only while the microphone sheet is open). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
         android:label="Plumb"
         android:name="${applicationName}"

@@ -83,7 +83,7 @@ class _PlanGeneratorScreenState extends State<PlanGeneratorScreen> {
         padding: const EdgeInsets.fromLTRB(Space.gutter, Space.s, Space.gutter, Space.xxl),
         children: [
           Text(
-            '$coachModelLabel on your PC builds a week of routines from the exercises you can do. '
+            '$coachWhere builds a week of routines from the exercises you can do. '
             'You can edit them after saving.',
             style: AppType.body,
           ),

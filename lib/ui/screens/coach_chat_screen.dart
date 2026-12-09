@@ -120,7 +120,7 @@ class _CoachChatScreenState extends State<CoachChatScreen> {
           children: [
             Text('Coach', style: AppType.heading),
             Text(
-              'Runs on your PC with $coachModelLabel. Only sees your training.',
+              'Runs on $coachWhere. Only sees your training and diet.',
               style: AppType.small.copyWith(fontSize: 12),
             ),
           ],

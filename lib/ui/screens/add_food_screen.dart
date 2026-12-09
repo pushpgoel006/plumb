@@ -4,10 +4,14 @@ import 'package:flutter/services.dart';
 import '../../app.dart';
 import '../../diet/diet_log.dart';
 import '../../diet/food_catalog.dart';
+import '../../ai/ai_settings.dart';
+import '../../ai/coach_ai.dart' show CoachUnavailable;
+import '../../ai/meal_parser.dart';
 import '../../diet/open_food_facts.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/soft_card.dart';
+import '../widgets/voice_sheet.dart';
 import 'barcode_scan_screen.dart';
 
 /// Search the food list and add foods to one meal. Stays open so several
@@ -100,6 +104,31 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
       builder: (_) => _PortionSheet(food: food, meal: widget.meal, at: _at),
     );
     if (entry != null) await _added1(entry);
+  }
+
+  /// "2 rotis, a bowl of dal and curd": the AI finds the foods, the numbers
+  /// come from the food list, and you confirm before anything is added.
+  Future<void> _describe(FoodCatalog catalog) async {
+    final entries = await showModalBottomSheet<List<FoodLogEntry>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Palette.chalk,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+      ),
+      builder: (_) => _DescribeMealSheet(
+        catalog: catalog,
+        usage: _usage,
+        custom: _custom,
+        meal: widget.meal,
+        at: _at,
+      ),
+    );
+    for (final e in entries ?? const <FoodLogEntry>[]) {
+      if (!mounted) return;
+      await _added1(e);
+    }
   }
 
   /// Logs a recent entry again with the same amount.
@@ -231,6 +260,17 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
                       ),
                     ),
                   ),
+                  if (q.isEmpty && groqKey.value != null) ...[
+                    const SizedBox(height: Space.s),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => _describe(catalog),
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                        label: const Text('Describe what you ate'),
+                      ),
+                    ),
+                  ],
                   if (q.isEmpty && _saved.isNotEmpty) ...[
                     _label('Saved meals'),
                     for (final m in _saved)
@@ -599,6 +639,206 @@ class _CustomFoodSheetState extends State<_CustomFoodSheet> {
               onPressed: _valid && !_saving ? _save : null,
               child: const Text('Save food'),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Type or say a meal; shows the foods found with amounts to adjust, and
+/// pops the entries to add.
+class _DescribeMealSheet extends StatefulWidget {
+  const _DescribeMealSheet({
+    required this.catalog,
+    required this.usage,
+    required this.custom,
+    required this.meal,
+    required this.at,
+  });
+  final FoodCatalog catalog;
+  final Map<String, int> usage;
+  final List<FoodItem> custom;
+  final Meal meal;
+  final DateTime at;
+
+  @override
+  State<_DescribeMealSheet> createState() => _DescribeMealSheetState();
+}
+
+class _DescribeMealSheetState extends State<_DescribeMealSheet> {
+  final _text = TextEditingController();
+  bool _busy = false;
+  String? _problem;
+  MealParse? _parse;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _say() async {
+    final said = await listenForText(context, example: '"two rotis, a bowl of dal and some curd"');
+    if (said == null || !mounted) return;
+    _text.text = said;
+    await _find();
+  }
+
+  Future<void> _find() async {
+    final described = _text.text.trim();
+    if (described.isEmpty || _busy) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      final parse = await parseMeal(
+        described,
+        widget.catalog,
+        usage: widget.usage,
+        custom: widget.custom,
+      );
+      if (!mounted) return;
+      setState(() {
+        _parse = parse;
+        if (parse.items.isEmpty) _problem = 'No foods found in that. Try naming them simply.';
+      });
+    } on CoachUnavailable catch (e) {
+      if (mounted) setState(() => _problem = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _amountText(MealGuess g) {
+    final n = g.amount == g.amount.roundToDouble()
+        ? g.amount.toStringAsFixed(0)
+        : g.amount.toStringAsFixed(1);
+    return g.grams ? '$n g' : '$n × ${g.food.unit}';
+  }
+
+  void _step(MealGuess g, int dir) {
+    setState(() {
+      final step = g.grams ? 25.0 : 0.5;
+      g.amount = (g.amount + dir * step).clamp(step, 5000);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _parse?.items ?? const <MealGuess>[];
+    final kcal = items.fold(0.0, (t, g) => t + g.kcal);
+    final protein = items.fold(0.0, (t, g) => t + g.protein);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Space.gutter, Space.l, Space.gutter, Space.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Describe what you ate', style: AppType.title),
+            const SizedBox(height: Space.xs),
+            Text(
+              'The foods are matched to the food list, so the numbers come from it. '
+              'Check the amounts before adding.',
+              style: AppType.small,
+            ),
+            const SizedBox(height: Space.l),
+            TextField(
+              controller: _text,
+              minLines: 1,
+              maxLines: 3,
+              textCapitalization: TextCapitalization.sentences,
+              style: AppType.body,
+              onSubmitted: (_) => _find(),
+              decoration: InputDecoration(
+                hintText: '2 rotis, a bowl of dal and curd',
+                filled: true,
+                fillColor: Palette.surface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(Radii.inner),
+                  borderSide: BorderSide.none,
+                ),
+                suffixIcon: IconButton(
+                  onPressed: _busy ? null : _say,
+                  tooltip: 'Say it',
+                  icon: const Icon(Icons.mic_none_rounded),
+                ),
+              ),
+            ),
+            const SizedBox(height: Space.s),
+            OutlinedButton(
+              onPressed: _busy ? null : _find,
+              child: Text(_busy ? 'Finding foods…' : 'Find foods'),
+            ),
+            if (_problem != null) ...[
+              const SizedBox(height: Space.s),
+              Text(_problem!, style: AppType.small.copyWith(color: Palette.fault)),
+            ],
+            if (items.isNotEmpty) ...[
+              const SizedBox(height: Space.l),
+              for (final g in items)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.s),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(g.food.name, style: AppType.bodyStrong),
+                            Text(
+                              '${_amountText(g)} · ${g.kcal.round()} kcal · '
+                              '${g.protein.toStringAsFixed(1)} g protein',
+                              style: AppType.small,
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => _step(g, -1),
+                        tooltip: 'Less',
+                        icon: const Icon(Icons.remove_circle_outline_rounded),
+                      ),
+                      IconButton(
+                        onPressed: () => _step(g, 1),
+                        tooltip: 'More',
+                        icon: const Icon(Icons.add_circle_outline_rounded),
+                      ),
+                      IconButton(
+                        onPressed: () => setState(() => items.remove(g)),
+                        tooltip: 'Remove',
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              if (_parse!.notFound.isNotEmpty)
+                Text(
+                  'Not in the food list: ${_parse!.notFound.join(', ')}. Search or add them '
+                  'yourself.',
+                  style: AppType.small,
+                ),
+              const SizedBox(height: Space.m),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop([
+                  for (final g in items)
+                    FoodLogEntry.of(
+                      g.food,
+                      at: widget.at,
+                      meal: widget.meal,
+                      amount: g.amount,
+                      grams: g.grams ? g.amount : null,
+                    ),
+                ]),
+                child: Text(
+                  'Add ${items.length} ${items.length == 1 ? 'food' : 'foods'} · '
+                  '${kcal.round()} kcal, ${protein.round()} g protein',
+                ),
+              ),
+            ],
           ],
         ),
       ),

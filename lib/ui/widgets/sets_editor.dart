@@ -67,6 +67,32 @@ class SetsEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Replaces the rows with [sets] (kg), e.g. from voice. Rows already
+  /// filled in stay and the new sets follow them.
+  void fillFrom(List<LogSet> sets) {
+    if (sets.isEmpty) return;
+    final kept = [
+      for (final r in _rows)
+        if (r.weight.text.trim().isNotEmpty || r.reps.text.trim().isNotEmpty) r else null,
+    ];
+    for (final r in _rows) {
+      if (!kept.contains(r)) r.dispose();
+    }
+    _rows
+      ..clear()
+      ..addAll(kept.whereType<_Row>());
+    for (final s in sets) {
+      _rows.add(
+        _Row(
+          weight: s.weightKg == null ? '' : weightNumber(s.weightKg!),
+          reps: s.reps == null ? '' : '${s.reps}',
+          drop: s.drop,
+        ),
+      );
+    }
+    notifyListeners();
+  }
+
   /// Whether row [i] is a drop set.
   bool isDrop(int i) => _rows[i].drop;
 

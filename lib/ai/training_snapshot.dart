@@ -9,6 +9,8 @@ import '../gym/activity.dart';
 import '../gym/gym_catalog.dart';
 import '../diet/diet_log.dart';
 import '../diet/targets.dart';
+import '../gym/consistency.dart';
+import '../gym/splits.dart';
 
 /// Builds the training data the AI coach is allowed to talk about: the days
 /// you trained and what you did on each (gym log and camera sets), your best
@@ -178,6 +180,10 @@ class TrainingSnapshot {
     return TrainingSnapshot._({
       'today': '${dayFmt.format(DateTime.now())} (${DateFormat('EEEE').format(DateTime.now())})',
       'diet': ?diet,
+      'weekly_goal_days': weeklyGoal.value,
+      'training_split': trainingSplit.value == TrainingSplit.auto
+          ? 'none (suggests whatever is most recovered)'
+          : '${trainingSplit.value.label}: ${trainingSplit.value.description}',
       'training_days_most_recent_first': trainingDays,
       'gym_exercise_history': gymHistory,
       'camera_exercises': cameraDone,

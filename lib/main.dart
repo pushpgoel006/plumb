@@ -7,6 +7,7 @@ import 'data/workout_store.dart';
 import 'diet/targets.dart';
 import 'gym/consistency.dart';
 import 'gym/splits.dart';
+import 'ai/ai_settings.dart';
 import 'theme/theme_mode.dart';
 import 'ui/widgets/rest_timer.dart';
 
@@ -21,5 +22,6 @@ Future<void> main() async {
   await loadThemeMode();
   await loadWeeklyGoal();
   await loadTrainingSplit();
+  await loadGroqKey();
   runApp(AppScope(store: store, child: const PlumbApp()));
 }

@@ -281,7 +281,9 @@ class _ReportCard extends StatelessWidget {
                 const SizedBox(width: Space.m),
                 Expanded(
                   child: Text(
-                    '$coachModelLabel is writing it on your PC. This can take a minute.',
+                    usingGroq
+                        ? 'Writing it now…'
+                        : '$coachModelLabel is writing it on your PC. This can take a minute.',
                     style: AppType.body,
                   ),
                 ),
@@ -290,7 +292,7 @@ class _ReportCard extends StatelessWidget {
           else if (r == null) ...[
             Text(
               'Get a short summary of the week and what to focus on next, written by '
-              '$coachModelLabel on your PC.',
+              '$coachWhere.',
               style: AppType.body,
             ),
             const SizedBox(height: Space.l),

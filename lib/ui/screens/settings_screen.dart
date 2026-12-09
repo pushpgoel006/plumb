@@ -5,6 +5,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../../gym/consistency.dart';
 import '../../gym/splits.dart';
+import '../widgets/ai_key_card.dart';
 import '../widgets/backup_card.dart';
 import '../widgets/rest_timer.dart';
 import '../widgets/soft_card.dart';
@@ -21,6 +22,8 @@ class SettingsScreen extends StatelessWidget {
         children: [
           Text('Settings', style: AppType.display),
           const SizedBox(height: Space.xl),
+          const AiKeyCard(),
+          const SizedBox(height: Space.l),
           SoftCard(
             child: ValueListenableBuilder<WeightUnit>(
               valueListenable: weightUnit,

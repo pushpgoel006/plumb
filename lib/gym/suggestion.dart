@@ -48,7 +48,25 @@ enum DaySplit {
   ]),
   chest('Chest day', 'chest', [MuscleGroup.chest]),
   back('Back day', 'back', [MuscleGroup.lats, MuscleGroup.traps]),
-  shoulders('Shoulder day', 'shoulders', [MuscleGroup.shoulders]);
+  shoulders('Shoulder day', 'shoulders', [MuscleGroup.shoulders]),
+  chestTriceps('Chest and triceps', 'chest and triceps', [MuscleGroup.chest, MuscleGroup.triceps]),
+  backBiceps('Back and biceps', 'back and biceps', [
+    MuscleGroup.lats,
+    MuscleGroup.traps,
+    MuscleGroup.biceps,
+  ]),
+  shouldersAbs('Shoulders and abs', 'shoulders and abs', [
+    MuscleGroup.shoulders,
+    MuscleGroup.abs,
+    MuscleGroup.obliques,
+  ]),
+  legsAbs('Legs and abs', 'legs and abs', [
+    MuscleGroup.quads,
+    MuscleGroup.hamstrings,
+    MuscleGroup.glutes,
+    MuscleGroup.calves,
+    MuscleGroup.abs,
+  ]);
 
   /// The days Auto chooses between.
   static const auto = [push, pull, legs, arms, core];

@@ -8,12 +8,15 @@ import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 
 class _Row {
-  _Row({String weight = '', String reps = ''})
+  _Row({String weight = '', String reps = '', this.drop = false})
     : weight = TextEditingController(text: weight),
       reps = TextEditingController(text: reps);
 
   final TextEditingController weight;
   final TextEditingController reps;
+
+  /// A drop set straight after the row above.
+  final bool drop;
 
   void dispose() {
     weight.dispose();
@@ -35,6 +38,7 @@ class SetsEditorController extends ChangeNotifier {
           _Row(
             weight: s.weightKg == null ? '' : weightNumber(s.weightKg!),
             reps: s.reps == null ? '' : '${s.reps}',
+            drop: s.drop,
           ),
         );
       }
@@ -45,12 +49,29 @@ class SetsEditorController extends ChangeNotifier {
 
   int get length => _rows.length;
 
-  /// A new set starts with the previous set's numbers, the usual case in the gym.
+  /// A new set starts with the last full set's numbers, the usual case in
+  /// the gym.
   void addSet() {
-    final prev = _rows.last;
+    final prev = _rows.lastWhere((r) => !r.drop, orElse: () => _rows.last);
     _rows.add(_Row(weight: prev.weight.text, reps: prev.reps.text));
     notifyListeners();
   }
+
+  /// A drop set after the last row: about 20% lighter, reps left to fill in.
+  void addDropSet({double step = 2.5}) {
+    final prev = double.tryParse(_rows.last.weight.text.trim().replaceAll(',', '.'));
+    final lighter = prev == null || prev <= 0
+        ? ''
+        : weightNumber(fromDisplayWeight(((prev * 0.8) / step).round() * step));
+    _rows.add(_Row(weight: lighter, drop: true));
+    notifyListeners();
+  }
+
+  /// Whether row [i] is a drop set.
+  bool isDrop(int i) => _rows[i].drop;
+
+  /// The set number shown for row [i]; drop sets don't count.
+  int setNumber(int i) => _rows.take(i + 1).where((r) => !r.drop).length;
 
   void removeSet(int i) {
     _rows.removeAt(i).dispose();
@@ -103,6 +124,7 @@ class SetsEditorController extends ChangeNotifier {
           null => null,
         },
         reps: int.tryParse(r.reps.text.trim()),
+        drop: r.drop,
       ),
   ]..removeWhere((s) => s.isEmpty);
 
@@ -169,7 +191,19 @@ class SetsEditor extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: Space.s),
               child: Row(
                 children: [
-                  SizedBox(width: 36, child: Text('${i + 1}', style: AppType.figure)),
+                  SizedBox(
+                    width: 36,
+                    child: controller.isDrop(i)
+                        ? Tooltip(
+                            message: 'Drop set',
+                            child: Icon(
+                              Icons.subdirectory_arrow_right_rounded,
+                              size: 20,
+                              color: Palette.graphite,
+                            ),
+                          )
+                        : Text('${controller.setNumber(i)}', style: AppType.figure),
+                  ),
                   Expanded(
                     child: Column(
                       children: [
@@ -197,7 +231,11 @@ class SetsEditor extends StatelessWidget {
                       width: 44,
                       child: IconButton(
                         onPressed: () {
-                          if (controller.toggleDone(i)) onSetDone!(i);
+                          // No rest timer between a set and its drop set.
+                          if (controller.toggleDone(i) &&
+                              !(i + 1 < controller.length && controller.isDrop(i + 1))) {
+                            onSetDone!(i);
+                          }
                         },
                         tooltip: controller.isDone(i)
                             ? 'Set ${i + 1} done'
@@ -224,15 +262,34 @@ class SetsEditor extends StatelessWidget {
                 ],
               ),
             ),
-          TextButton.icon(
-            onPressed: controller.addSet,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add set'),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: controller.addSet,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add set'),
+              ),
+              const Spacer(),
+              // Quieter than "Add set": most sets aren't drop sets.
+              TextButton.icon(
+                onPressed: () => controller.addDropSet(step: _dropStep(ex)),
+                style: TextButton.styleFrom(foregroundColor: Palette.graphite),
+                icon: const Icon(Icons.subdirectory_arrow_right_rounded, size: 18),
+                label: const Text('Drop set'),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
+}
+
+/// Weight steps for a drop: dumbbells go down 1 kg (2 lb), plates 2.5 kg (5 lb),
+/// in the unit being typed.
+double _dropStep(GymExercise? ex) {
+  final kg = weightUnit.value == WeightUnit.kg;
+  return ex != null && ex.perHand ? (kg ? 1 : 2) : (kg ? 2.5 : 5);
 }
 
 /// "35 kg total" under a per-hand weight.

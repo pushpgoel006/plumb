@@ -224,6 +224,8 @@ class _LogScreenState extends State<LogScreen> {
     ];
   }
 
+  bool _routinesOpen = false;
+
   void _toggle(GymCategory c) => setState(() => _open.contains(c) ? _open.remove(c) : _open.add(c));
 
   @override
@@ -269,17 +271,6 @@ class _LogScreenState extends State<LogScreen> {
                 ],
               ),
               const SizedBox(height: Space.l),
-              _RoutinesSection(
-                routines: _routines,
-                canSaveToday: _today.isNotEmpty,
-                onStart: _startRoutine,
-                onEdit: (r) => _openEditor(r),
-                onNew: () => _openEditor(null),
-                onPlan: _makePlan,
-                onSaveToday: () =>
-                    _openEditor(Routine(name: '', items: routineItemsFromEntries(_today))),
-              ),
-              const SizedBox(height: Space.l),
               Row(
                 children: [
                   IconButton(
@@ -318,7 +309,7 @@ class _LogScreenState extends State<LogScreen> {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, navClearance),
+          padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, 0),
           sliver: searching
               ? (matches.isEmpty
                     ? SliverToBoxAdapter(
@@ -367,6 +358,27 @@ class _LogScreenState extends State<LogScreen> {
                       ),
                   ],
                 ),
+        ),
+        // Routines sit at the end, folded, so the page opens on the day.
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(Space.gutter, Space.s, Space.gutter, navClearance),
+          sliver: SliverToBoxAdapter(
+            child: searching
+                ? const SizedBox.shrink()
+                : _RoutinesSection(
+                    open: _routinesOpen,
+                    onToggle: () => setState(() => _routinesOpen = !_routinesOpen),
+                    routines: _routines,
+                    canSaveToday: _today.isNotEmpty,
+                    saveLabel: _isToday ? 'Save today as a routine' : 'Save this day as a routine',
+                    onStart: _startRoutine,
+                    onEdit: (r) => _openEditor(r),
+                    onNew: () => _openEditor(null),
+                    onPlan: _makePlan,
+                    onSaveToday: () =>
+                        _openEditor(Routine(name: '', items: routineItemsFromEntries(_today))),
+                  ),
+          ),
         ),
       ],
     );
@@ -760,6 +772,9 @@ class _ExerciseRow extends StatelessWidget {
 /// Saved routines: start one in a tap, edit it, or make a new one.
 class _RoutinesSection extends StatelessWidget {
   const _RoutinesSection({
+    required this.open,
+    required this.onToggle,
+    required this.saveLabel,
     required this.routines,
     required this.canSaveToday,
     required this.onStart,
@@ -769,6 +784,9 @@ class _RoutinesSection extends StatelessWidget {
     required this.onSaveToday,
   });
 
+  final bool open;
+  final VoidCallback onToggle;
+  final String saveLabel;
   final VoidCallback onPlan;
   final List<Routine> routines;
   final bool canSaveToday;
@@ -782,19 +800,37 @@ class _RoutinesSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text('Routines', style: AppType.heading)),
-            TextButton.icon(
-              onPressed: onNew,
-              icon: const Icon(Icons.add_rounded, size: 20),
-              label: const Text('New'),
-              style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
-            ),
-          ],
+        SoftCard(
+          onTap: onToggle,
+          padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.m),
+          child: Row(
+            children: [
+              Icon(Icons.playlist_play_rounded, color: Palette.slate),
+              const SizedBox(width: Space.m),
+              Expanded(
+                child: Text(
+                  routines.isEmpty ? 'Routines' : 'Routines · ${routines.length}',
+                  style: AppType.bodyStrong,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: onNew,
+                icon: const Icon(Icons.add_rounded, size: 20),
+                label: const Text('New'),
+                style: TextButton.styleFrom(minimumSize: const Size(0, 36)),
+              ),
+              AnimatedRotation(
+                turns: open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: Icon(Icons.expand_more_rounded, color: Palette.graphite),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: Space.xs),
-        if (routines.isEmpty)
+        if (!open)
+          const SizedBox.shrink()
+        else if (routines.isEmpty) ...[
+          const SizedBox(height: Space.s),
           SoftCard(
             onTap: onNew,
             child: Row(
@@ -815,12 +851,14 @@ class _RoutinesSection extends StatelessWidget {
                 ),
               ],
             ),
-          )
-        else
+          ),
+        ] else ...[
+          const SizedBox(height: Space.s),
           for (final r in routines) ...[
             _RoutineCard(routine: r, onStart: () => onStart(r), onEdit: () => onEdit(r)),
             const SizedBox(height: Space.s),
           ],
+        ],
         const SizedBox(height: Space.xs),
         Wrap(
           children: [
@@ -833,7 +871,7 @@ class _RoutinesSection extends StatelessWidget {
               TextButton.icon(
                 onPressed: onSaveToday,
                 icon: const Icon(Icons.bookmark_add_outlined, size: 20),
-                label: const Text('Save today as a routine'),
+                label: Text(saveLabel),
               ),
           ],
         ),

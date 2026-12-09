@@ -102,4 +102,12 @@ void main() {
     final s = suggest(TrainingSplit.routines, week);
     expect(s.split, isNot(DaySplit.legs));
   });
+
+  test('muscle pairs go chest-triceps, back-biceps, shoulders-abs, legs-abs', () {
+    // Back and biceps was Tuesday, so shoulders and abs is next.
+    final s = suggest(TrainingSplit.pairs, week);
+    expect(s.split, DaySplit.shouldersAbs);
+    expect(s.exercises.any((e) => e.primary.contains(MuscleGroup.shoulders)), isTrue);
+    expect(s.exercises.any((e) => e.primary.contains(MuscleGroup.abs)), isTrue);
+  });
 }

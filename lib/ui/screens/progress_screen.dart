@@ -16,6 +16,7 @@ import '../widgets/anatomy_model.dart';
 import '../widgets/front_back_switch.dart';
 import '../widgets/muscle_sheet.dart';
 import '../widgets/rom_card.dart';
+import '../widgets/photo_card.dart';
 import '../widgets/soft_card.dart';
 import '../widgets/volume_heat_map.dart';
 import '../../gym/recovery.dart';
@@ -250,7 +251,17 @@ class _ProgressScreenState extends State<ProgressScreen> with AutomaticKeepAlive
           children: [
             Row(
               children: [
-                Expanded(child: Text('Progress', style: AppType.display)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Progress', style: AppType.display),
+                      Text(DateFormat('EEEE d MMMM').format(DateTime.now()), style: AppType.small),
+                    ],
+                  ),
+                ),
+                const PhotoButton(),
+                const SizedBox(width: Space.s),
                 const ThemeToggleButton(),
               ],
             ),

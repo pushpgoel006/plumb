@@ -78,9 +78,12 @@ class SavedSet {
 
 /// One set in the gym log. Either value may be missing.
 class LogSet {
-  const LogSet({this.weightKg, this.reps});
+  const LogSet({this.weightKg, this.reps, this.drop = false});
   final double? weightKg;
   final int? reps;
+
+  /// A drop set: lighter weight straight after the set before, no rest.
+  final bool drop;
 
   bool get isEmpty => weightKg == null && reps == null;
 
@@ -111,11 +114,20 @@ class LogEntry {
   /// Dumbbell work says the weights are per hand.
   String get summary {
     if (sets.isEmpty) return 'Logged without sets';
-    final n = sets.length;
+    final drops = sets.where((s) => s.drop).length;
+    final n = sets.length - drops;
     final ex = gymExerciseById(exerciseId);
     final perHand = ex != null && ex.perHand && !ex.oneSided && sets.any((s) => s.weightKg != null);
-    return '$n ${n == 1 ? 'set' : 'sets'}${perHand ? ' (per hand)' : ''}: '
-        '${sets.map((s) => s.text).join(', ')}';
+    final count =
+        '$n ${n == 1 ? 'set' : 'sets'}'
+        '${drops == 0 ? '' : ' + $drops ${drops == 1 ? 'drop' : 'drops'}'}';
+    // A drop set follows its set with an arrow: "80 kg × 6 → 60 kg × 8".
+    final parts = StringBuffer();
+    for (final (i, set) in sets.indexed) {
+      if (i > 0) parts.write(set.drop ? ' → ' : ', ');
+      parts.write(set.text);
+    }
+    return '$count${perHand ? ' (per hand)' : ''}: $parts';
   }
 }
 
@@ -163,7 +175,7 @@ class WorkoutStore {
     final path = p.join(await getDatabasesPath(), 'plumb.db');
     final db = await openDatabase(
       path,
-      version: 6,
+      version: 7,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, from, _) async {
         if (from < 2) await _createLogTables(db);
@@ -171,6 +183,7 @@ class WorkoutStore {
         if (from < 4) await _createV4Columns(db);
         if (from < 5) await _createDietTables(db);
         if (from < 6) await _createPhotoTable(db);
+        if (from < 7) await _createV7Columns(db);
       },
       onCreate: (db, _) async {
         await _createLogTables(db);
@@ -200,10 +213,15 @@ class WorkoutStore {
         await _createV4Columns(db);
         await _createDietTables(db);
         await _createPhotoTable(db);
+        await _createV7Columns(db);
       },
     );
     return WorkoutStore._(db);
   }
+
+  /// Version 7: drop sets in the gym log.
+  static Future<void> _createV7Columns(DatabaseExecutor db) =>
+      db.execute('ALTER TABLE log_sets ADD COLUMN drop_set INTEGER NOT NULL DEFAULT 0');
 
   /// Gym log: one entry per exercise logged, with optional sets of weight and reps.
   static Future<void> _createLogTables(DatabaseExecutor db) async {
@@ -659,7 +677,7 @@ class WorkoutStore {
   Future<Map<String, Object?>> exportAll() async {
     return {
       'format': backupFormat,
-      'version': 6,
+      'version': 7,
       'exported_at': DateTime.now().toIso8601String(),
       'tables': {for (final t in backupTables) t: await _db.query(t)},
     };
@@ -738,6 +756,7 @@ class WorkoutStore {
       'idx': (n ?? 0) + 1,
       'weight_kg': set.weightKg,
       'reps': set.reps,
+      'drop_set': set.drop ? 1 : 0,
     });
   }
 
@@ -751,6 +770,7 @@ class WorkoutStore {
           'idx': i + 1,
           'weight_kg': sets[i].weightKg,
           'reps': sets[i].reps,
+          'drop_set': sets[i].drop ? 1 : 0,
         });
       }
     });
@@ -801,6 +821,7 @@ class WorkoutStore {
           'idx': i + 1,
           'weight_kg': sets[i].weightKg,
           'reps': sets[i].reps,
+          'drop_set': sets[i].drop ? 1 : 0,
         });
       }
       return id;
@@ -847,7 +868,13 @@ class WorkoutStore {
     for (final s in sets) {
       byEntry
           .putIfAbsent(s['entry_id'] as int, () => [])
-          .add(LogSet(weightKg: (s['weight_kg'] as num?)?.toDouble(), reps: s['reps'] as int?));
+          .add(
+            LogSet(
+              weightKg: (s['weight_kg'] as num?)?.toDouble(),
+              reps: s['reps'] as int?,
+              drop: s['drop_set'] == 1,
+            ),
+          );
     }
     return [
       for (final e in entries)

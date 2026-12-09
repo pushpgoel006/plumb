@@ -210,7 +210,7 @@ class _HomeShellState extends State<HomeShell> {
               onNotification: _onScroll,
               child: PageView(
                 controller: _pages,
-                onPageChanged: (i) => _lastPage = i,
+                onPageChanged: (i) => setState(() => _lastPage = i),
                 children: [
                   TodayScreen(
                     key: ValueKey('today$_unitRevision'),
@@ -237,8 +237,14 @@ class _HomeShellState extends State<HomeShell> {
             Positioned(
               left: Space.gutter,
               bottom: 68 + Space.m + Space.l + MediaQuery.paddingOf(context).bottom,
-              child: _floating(
-                CameraButton(onPressed: () => showCameraSheet(context, onDone: _changed)),
+              // The camera button only on Today; elsewhere it got in the way.
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: _lastPage == 0
+                    ? _floating(
+                        CameraButton(onPressed: () => showCameraSheet(context, onDone: _changed)),
+                      )
+                    : const SizedBox.shrink(),
               ),
             ),
             Positioned(

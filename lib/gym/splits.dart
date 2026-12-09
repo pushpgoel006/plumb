@@ -23,6 +23,12 @@ enum TrainingSplit {
     DaySplit.shoulders,
     DaySplit.arms,
   ]),
+  pairs('Muscle pairs', 'Chest and triceps, back and biceps, shoulders and abs, legs and abs', [
+    DaySplit.chestTriceps,
+    DaySplit.backBiceps,
+    DaySplit.shouldersAbs,
+    DaySplit.legsAbs,
+  ]),
 
   /// Your saved routines, in the order they are listed.
   routines('My routines', 'Your saved routines in order', []);

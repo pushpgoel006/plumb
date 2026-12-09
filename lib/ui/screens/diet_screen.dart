@@ -13,7 +13,6 @@ import '../../diet/targets.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
-import '../widgets/photo_card.dart';
 import '../widgets/soft_card.dart';
 import '../widgets/text_prompt.dart';
 import 'add_food_screen.dart';
@@ -336,8 +335,6 @@ class _DietScreenState extends State<DietScreen> {
                 onWeigh: () => _weigh(data?.weighIns ?? const []),
               ),
               const SizedBox(height: Space.m),
-              PhotoCard(day: _day),
-              const SizedBox(height: Space.m),
               Text(
                 'Food data: Indian Nutrient Databank (2024) and USDA FoodData Central.',
                 style: AppType.small.copyWith(fontSize: 11),
@@ -396,18 +393,6 @@ class _TargetsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final kcalLeft = targets.calories - totals.kcal.round();
-    final proteinLeft = targets.protein - totals.protein.round();
-    // Over on calories comes first; then protein running behind the
-    // calories left; then plain progress.
-    final line = switch ((kcalLeft, proteinLeft)) {
-      (< 0, > 0) => '${-kcalLeft} kcal over your target, $proteinLeft g protein to go.',
-      (< 0, _) => '${-kcalLeft} kcal over your target. Protein target hit.',
-      (_, > 0) when kcalLeft < proteinLeft * 4 =>
-        'Protein is behind: aim for high-protein foods like eggs, paneer, chicken or whey.',
-      (_, <= 0) => 'Protein target hit. ${kcalLeft > 0 ? '$kcalLeft kcal left.' : ''}',
-      _ => '$kcalLeft kcal and $proteinLeft g protein left today.',
-    };
     return SoftCard(
       child: Column(
         children: [
@@ -435,12 +420,6 @@ class _TargetsCard extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: Space.m),
-          Text(
-            line,
-            style: AppType.small.copyWith(color: Palette.slate),
-            textAlign: TextAlign.center,
           ),
           if (ideas.isNotEmpty) ...[
             const SizedBox(height: Space.m),

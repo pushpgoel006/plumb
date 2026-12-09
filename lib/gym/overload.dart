@@ -34,12 +34,17 @@ double weightStep(GymExercise ex) => ex.perHand ? 1.0 : 2.5;
 /// target reps, add one weight step; otherwise repeat the weight until it does.
 /// Bodyweight work (no weight) adds a rep instead. Null without a last time.
 OverloadTarget? nextTarget(GymExercise ex, List<LogSet> last, {RoutineItem? item}) {
-  final withReps = [
+  // Drop sets are extra work after a set, not what to progress from.
+  final main = [
     for (final s in last)
+      if (!s.drop) s,
+  ];
+  final withReps = [
+    for (final s in main)
       if (s.reps != null) s,
   ];
   if (withReps.isEmpty) return null;
-  final sets = item?.targetSets ?? last.length;
+  final sets = item?.targetSets ?? main.length;
   final weighted = [
     for (final s in withReps)
       if (s.weightKg != null) s,

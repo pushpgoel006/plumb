@@ -10,23 +10,26 @@ import '../../app.dart';
 import '../../data/workout_store.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
-import 'soft_card.dart';
 
-/// Progress photos for one day: take or pick one, see the day's photos, and
-/// tap to scroll back through every photo by date. Photos stay on the phone.
-class PhotoCard extends StatefulWidget {
-  const PhotoCard({super.key, required this.day});
-
-  /// Midnight of the day shown.
-  final DateTime day;
+/// A small round button for today's progress photo: a thumbnail once there
+/// is one, a camera otherwise. Tap to add a photo or look back through all of
+/// them by date. Photos stay on the phone.
+class PhotoButton extends StatefulWidget {
+  const PhotoButton({super.key});
 
   @override
-  State<PhotoCard> createState() => _PhotoCardState();
+  State<PhotoButton> createState() => _PhotoButtonState();
 }
 
-class _PhotoCardState extends State<PhotoCard> {
-  List<DayPhoto> _photos = const [];
+class _PhotoButtonState extends State<PhotoButton> {
+  List<DayPhoto> _today = const [];
+  int _count = 0;
   bool _loaded = false;
+
+  DateTime get _day {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
 
   @override
   void didChangeDependencies() {
@@ -37,19 +40,20 @@ class _PhotoCardState extends State<PhotoCard> {
     }
   }
 
-  @override
-  void didUpdateWidget(PhotoCard old) {
-    super.didUpdateWidget(old);
-    if (old.day != widget.day) _load();
-  }
-
   Future<void> _load() async {
-    final photos = await AppScope.storeOf(context).photos(day: widget.day);
-    if (mounted) setState(() => _photos = photos);
+    final store = AppScope.storeOf(context);
+    final today = await store.photos(day: _day);
+    final all = await store.photos();
+    if (mounted) {
+      setState(() {
+        _today = today;
+        _count = all.length;
+      });
+    }
   }
 
-  Future<void> _add() async {
-    final source = await showModalBottomSheet<ImageSource>(
+  Future<void> _menu() async {
+    final choice = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Palette.chalk,
       shape: const RoundedRectangleBorder(
@@ -60,23 +64,43 @@ class _PhotoCardState extends State<PhotoCard> {
           padding: const EdgeInsets.symmetric(vertical: Space.m),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.s),
+                child: Text(
+                  'Progress photo · ${DateFormat('d MMMM').format(_day)}',
+                  style: AppType.heading,
+                ),
+              ),
               ListTile(
                 leading: const Icon(Icons.photo_camera_outlined),
                 title: Text('Take a photo', style: AppType.bodyStrong),
-                onTap: () => Navigator.pop(context, ImageSource.camera),
+                onTap: () => Navigator.pop(context, 'camera'),
               ),
               ListTile(
                 leading: const Icon(Icons.photo_library_outlined),
                 title: Text('Choose from gallery', style: AppType.bodyStrong),
-                onTap: () => Navigator.pop(context, ImageSource.gallery),
+                onTap: () => Navigator.pop(context, 'gallery'),
               ),
+              if (_count > 0)
+                ListTile(
+                  leading: const Icon(Icons.collections_outlined),
+                  title: Text('Look back ($_count)', style: AppType.bodyStrong),
+                  subtitle: Text('Every photo, by date', style: AppType.small),
+                  onTap: () => Navigator.pop(context, 'view'),
+                ),
             ],
           ),
         ),
       ),
     );
-    if (source == null || !mounted) return;
+    if (choice == null || !mounted) return;
+    if (choice == 'view') return _view();
+    await _add(choice == 'camera' ? ImageSource.camera : ImageSource.gallery);
+  }
+
+  Future<void> _add(ImageSource source) async {
     final store = AppScope.storeOf(context);
     final picked = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 85);
     if (picked == null) return;
@@ -87,19 +111,16 @@ class _PhotoCardState extends State<PhotoCard> {
     final file = await File(
       picked.path,
     ).copy(p.join(dir.path, '${DateTime.now().millisecondsSinceEpoch}${p.extension(picked.path)}'));
-    await store.addPhoto(widget.day, file.path);
+    await store.addPhoto(_day, file.path);
     await _load();
   }
 
-  Future<void> _open(DayPhoto photo) async {
+  Future<void> _view() async {
     final all = await AppScope.storeOf(context).photos();
-    if (!mounted) return;
+    if (!mounted || all.isEmpty) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PhotoViewerScreen(
-          photos: all,
-          initial: all.indexWhere((x) => x.id == photo.id).clamp(0, all.length - 1),
-        ),
+        builder: (_) => PhotoViewerScreen(photos: all, initial: all.length - 1),
       ),
     );
     await _load();
@@ -107,54 +128,25 @@ class _PhotoCardState extends State<PhotoCard> {
 
   @override
   Widget build(BuildContext context) {
-    return SoftCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text('Progress photo', style: AppType.heading)),
-              TextButton.icon(
-                onPressed: _add,
-                icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                label: const Text('Add'),
-              ),
-            ],
+    final thumb = _today.isEmpty ? null : _today.last;
+    return Tooltip(
+      message: 'Progress photo',
+      child: InkWell(
+        onTap: _menu,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Palette.surface,
+            border: thumb == null ? null : Border.all(color: Palette.accent, width: 2),
           ),
-          if (_photos.isEmpty)
-            Text(
-              'Take one in the same spot and light every week or so; looking back shows changes '
-              'the mirror misses. Photos stay on this phone.',
-              style: AppType.small,
-            )
-          else
-            SizedBox(
-              height: 120,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _photos.length,
-                separatorBuilder: (_, _) => const SizedBox(width: Space.s),
-                itemBuilder: (context, i) => GestureDetector(
-                  onTap: () => _open(_photos[i]),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(Radii.inner),
-                    child: Image.file(
-                      File(_photos[i].path),
-                      width: 90,
-                      height: 120,
-                      fit: BoxFit.cover,
-                      cacheWidth: 270,
-                      errorBuilder: (_, _, _) => Container(
-                        width: 90,
-                        color: Palette.inset,
-                        child: Icon(Icons.broken_image_outlined, color: Palette.graphite),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+          clipBehavior: Clip.antiAlias,
+          child: thumb == null
+              ? Icon(Icons.add_a_photo_outlined, size: 20, color: Palette.slate)
+              : Image.file(File(thumb.path), fit: BoxFit.cover, cacheWidth: 144),
+        ),
       ),
     );
   }

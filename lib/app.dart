@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+import 'diet/diet_log.dart';
 import 'home_widget_sync.dart';
+import 'ui/screens/add_food_screen.dart';
 import 'theme/theme_mode.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
@@ -101,6 +106,16 @@ class _HomeShellState extends State<HomeShell> {
     _unitRevision++;
   });
 
+  /// Whether the launch from a widget tap was handled; the shell is rebuilt
+  /// on a theme change and must not repeat it.
+  static bool _launchHandled = false;
+  StreamSubscription<Uri?>? _widgetTaps;
+  late final _lifecycle = AppLifecycleListener(
+    onHide: () {
+      if (mounted) syncHomeWidget(AppScope.storeOf(context));
+    },
+  );
+
   @override
   void initState() {
     super.initState();
@@ -108,10 +123,51 @@ class _HomeShellState extends State<HomeShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) syncHomeWidget(AppScope.storeOf(context));
     });
+    _lifecycle;
+    _widgetTaps = HomeWidget.widgetClicked.listen(_openFromWidget);
+    if (!_launchHandled) {
+      _launchHandled = true;
+      HomeWidget.initiallyLaunchedFromHomeWidget().then(_openFromWidget, onError: (_) {});
+    }
+  }
+
+  /// Opens what a home-screen widget button points at (plumb://food etc.).
+  Future<void> _openFromWidget(Uri? uri) async {
+    if (uri == null || uri.scheme != 'plumb') return;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    void page(int i) {
+      if (_pages.hasClients) _pages.jumpToPage(i);
+    }
+
+    final navigator = Navigator.of(context);
+    navigator.popUntil((r) => r.isFirst);
+    switch (uri.host) {
+      case 'today':
+        page(0);
+      case 'diet':
+        page(3);
+      case 'workout':
+        page(2);
+      case 'food':
+        page(3);
+        final added = await navigator.push<bool>(
+          MaterialPageRoute(
+            builder: (_) => AddFoodScreen(meal: Meal.at(DateTime.now()), day: dietToday()),
+          ),
+        );
+        if (added == true && mounted) _changed();
+      case 'camera':
+        showCameraSheet(context, onDone: _changed);
+      case 'coach':
+        navigator.push(MaterialPageRoute<void>(builder: (_) => const CoachChatScreen()));
+    }
   }
 
   @override
   void dispose() {
+    _widgetTaps?.cancel();
+    _lifecycle.dispose();
     weightUnit.removeListener(_unitChanged);
     _pages.dispose();
     super.dispose();

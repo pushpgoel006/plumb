@@ -128,6 +128,7 @@ void main() {
       expect(Meal.at(DateTime(2026, 1, 1, 13)), Meal.lunch);
       expect(Meal.at(DateTime(2026, 1, 1, 17)), Meal.snacks);
       expect(Meal.at(DateTime(2026, 1, 1, 21)), Meal.dinner);
+      expect(Meal.at(DateTime(2026, 1, 2, 2)), Meal.snacks);
     });
 
     test('totals and the 7-day weight average', () {

@@ -11,6 +11,8 @@ enum Meal {
 
   /// The meal you are most likely logging at [t].
   static Meal at(DateTime t) => switch (t.hour) {
+    // Before 4 AM still belongs to the day before (see dietDayOf).
+    < 4 => Meal.snacks,
     < 11 => Meal.breakfast,
     < 15 => Meal.lunch,
     < 19 => Meal.snacks,

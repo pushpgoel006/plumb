@@ -172,4 +172,46 @@ void main() {
       expect(s.title, 'Rest day');
     });
   });
+
+  // A leg day logged afterwards for Sunday, then chest Monday and back
+  // Tuesday, as two or so heavy sets each. Wednesday must not be leg day.
+  group('leg day logged for an earlier day', () {
+    TrainingEvent at(String id, DateTime t, int sets) =>
+        TrainingEvent(gymExerciseById(id)!, t, sets);
+    final sun = DateTime(2026, 12, 6, 12),
+        mon = DateTime(2026, 12, 7, 12),
+        tue = DateTime(2026, 12, 8, 12);
+    final week = [
+      at('back_squat', sun, 2),
+      at('hack_squat', sun, 2),
+      at('leg_extension', sun, 2),
+      at('cable_pushdown', sun, 1),
+      at('bench_press', mon, 3),
+      at('incline_bench_press', mon, 2),
+      at('incline_dumbbell_press', mon, 2),
+      at('skull_crusher', mon, 1),
+      at('lat_pulldown', tue, 4),
+      at('machine_row', tue, 3),
+      at('t_bar_row', tue, 1),
+      at('barbell_row', tue, 1),
+      at('cable_curl', tue, 2),
+    ];
+
+    test('quads read sore the day after and recovering on Wednesday', () {
+      expect(RecoveryMap.compute(week, mon).status(MuscleGroup.quads), RecoveryStatus.sore);
+      final wed = RecoveryMap.compute(week, DateTime(2026, 12, 9, 12));
+      expect(wed.status(MuscleGroup.quads), RecoveryStatus.recovering);
+    });
+
+    test('Wednesday does not suggest legs again', () {
+      final wed = DateTime(2026, 12, 9, 12);
+      final s = suggestTraining(recovery: RecoveryMap.compute(week, wed), events: week);
+      expect(s.split, isNot(DaySplit.legs));
+    });
+
+    test('legs come back by Friday', () {
+      final fri = DateTime(2026, 12, 11, 12);
+      expect(RecoveryMap.compute(week, fri).status(MuscleGroup.quads), RecoveryStatus.fresh);
+    });
+  });
 }

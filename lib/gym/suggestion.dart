@@ -66,12 +66,18 @@ class TrainSuggestion {
       );
 }
 
+/// A muscle worked as a main target this many calendar days ago or less
+/// counts against its day (legs on Sunday hold back legs until Thursday).
+/// Calendar days, because entries added for an earlier day are saved at noon.
+const recentlyTrainedDays = 3;
+
 /// Picks today's training from recovery, what you haven't trained lately,
 /// and the exercises you usually do.
 ///
 /// Every day type scores +1 for each of its muscles that is fresh, -0.5 for
 /// each recovering one and -3 for each sore one, plus a little for every day
-/// since those muscles were last trained. Arm and core days are only picked
+/// since those muscles were last trained, and -1 for each one that was a
+/// main target in the last [recentlyTrainedDays] days. Arm and core days are only picked
 /// when they clearly beat the big three, so a normal week rotates push, pull
 /// and legs.
 TrainSuggestion suggestTraining({
@@ -80,6 +86,18 @@ TrainSuggestion suggestTraining({
   List<Routine> routines = const [],
 }) {
   final now = recovery.now;
+
+  // When each muscle was last a main target. A day whose muscles were worked
+  // hard in the last three days is held back even once they read fresh, so a
+  // leg day isn't suggested again two days after the last one.
+  final lastMain = <MuscleGroup, DateTime>{};
+  for (final e in events) {
+    if (e.at.isAfter(now)) continue;
+    for (final m in e.exercise.primary) {
+      final prev = lastMain[m];
+      if (prev == null || e.at.isAfter(prev)) lastMain[m] = e.at;
+    }
+  }
 
   double score(DaySplit s) {
     var total = 0.0;
@@ -92,6 +110,8 @@ TrainSuggestion suggestTraining({
       final last = recovery.muscles[m]!.lastTrained;
       final days = last == null ? 7 : now.difference(last).inHours / 24;
       total += 0.15 * days.clamp(0, 7);
+      final main = lastMain[m];
+      if (main != null && _daysBetween(main, now) <= recentlyTrainedDays) total -= 1;
     }
     total /= s.muscles.length;
     if (s == DaySplit.arms || s == DaySplit.core) total -= 0.6;
@@ -229,3 +249,7 @@ String _list(List<MuscleGroup> muscles) {
 }
 
 String _cap(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+/// Whole calendar days from [a] to [b].
+int _daysBetween(DateTime a, DateTime b) =>
+    DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;

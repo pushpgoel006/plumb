@@ -97,13 +97,12 @@ class RecoveryMap {
   static const window = Duration(days: 10);
 
   /// Hours for fatigue to fall to about a third (time constant).
+  ///
+  /// Legs get the longest: heavy squats and hinges take three to four days to
+  /// recover from, even when only a few hard sets are logged.
   static double hoursConstant(MuscleGroup m) => switch (m) {
-    MuscleGroup.chest ||
-    MuscleGroup.lats ||
-    MuscleGroup.lowerBack ||
-    MuscleGroup.glutes ||
-    MuscleGroup.quads ||
-    MuscleGroup.hamstrings => 34,
+    MuscleGroup.glutes || MuscleGroup.quads || MuscleGroup.hamstrings => 48,
+    MuscleGroup.chest || MuscleGroup.lats || MuscleGroup.lowerBack => 34,
     MuscleGroup.shoulders || MuscleGroup.traps => 28,
     _ => 22,
   };

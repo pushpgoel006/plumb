@@ -482,8 +482,7 @@ class _TrainerCard extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    // A warm coral glow behind the model.
-                    colors: [Color(0xFF6B3A30), Color(0xFF3A2420), Color(0xFF1D1916)],
+                    colors: [Color(0xFF4B433C), Color(0xFF1D1916)],
                   ),
                 ),
                 child: Stack(
@@ -521,8 +520,21 @@ class _TrainerCard extends StatelessWidget {
               ),
             ),
           ),
-          Padding(
+          Container(
+            width: double.infinity,
             padding: const EdgeInsets.fromLTRB(Space.l + 2, Space.l, Space.l + 2, Space.l + 2),
+            // A warm coral wash under the model, where the muscles are listed.
+            decoration: BoxDecoration(
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(Radii.card)),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Palette.accent.withValues(alpha: Palette.dark ? 0.22 : 0.16),
+                  Palette.accent.withValues(alpha: Palette.dark ? 0.06 : 0.03),
+                ],
+              ),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1181,6 +1193,8 @@ class _StrengthRow extends StatelessWidget {
     final times = '${item.sessions.length} ${item.sessions.length == 1 ? 'time' : 'times'}';
     final subtitle = top != null
         ? 'Last: ${top.text}${e1 == null ? '' : ', est. 1RM ${formatWeight(e1.roundToDouble())}'}'
+        : item.sessions.last.sets.any((x) => x.seconds != null || x.meters != null)
+        ? 'Last: ${item.sessions.last.sets.map((x) => x.text).join(', ')}. Logged $times'
         : reps.isNotEmpty
         ? 'Last: ${reps.join(', ')} reps. Logged $times'
         : 'Logged $times, no weights';

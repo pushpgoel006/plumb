@@ -9,12 +9,14 @@ import 'package:intl/intl.dart';
 import '../../data/workout_store.dart';
 import '../../engine/exercises.dart' as camera;
 import '../../gym/gym_catalog.dart';
+import '../../gym/set_fields.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../screens/exercise_detail_screen.dart';
 import '../screens/setup_screen.dart';
 import '../../engine/lift_demos.dart';
 import '../screens/lift_guide_screen.dart';
+import 'exercise_icon.dart';
 import 'sets_editor.dart';
 
 /// Bottom sheet for logging one exercise. Weights and reps are optional:
@@ -65,7 +67,10 @@ class _LogSheet extends StatefulWidget {
 }
 
 class _LogSheetState extends State<_LogSheet> {
-  late final _sets = SetsEditorController(initial: widget.editing?.sets ?? const []);
+  late final _sets = SetsEditorController(
+    initial: widget.editing?.sets ?? const [],
+    fields: setFieldsFor(widget.exercise),
+  );
   bool _saving = false;
 
   @override
@@ -135,8 +140,10 @@ class _LogSheetState extends State<_LogSheet> {
             ),
             const SizedBox(height: Space.l),
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                ExerciseIcon(ex, size: 52),
+                const SizedBox(width: Space.m),
                 Expanded(
                   child: Text(
                     widget.editing == null ? ex.name : 'Edit ${ex.name.toLowerCase()}',
@@ -221,7 +228,7 @@ class _LogSheetState extends State<_LogSheet> {
             const SizedBox(height: Space.s),
             if (widget.editing == null)
               Text(
-                'Weight and reps are optional. Tap Next to log just the exercise.',
+                '${_optionalLine(setFieldsFor(ex))} Tap Next to log just the exercise.',
                 style: AppType.small,
               ),
             const SizedBox(height: Space.l),
@@ -251,4 +258,19 @@ class _LogSheetState extends State<_LogSheet> {
       ),
     );
   }
+}
+
+/// "Weight and reps are optional.", "Time and distance are optional.",
+/// "Reps are optional."
+String _optionalLine(List<SetField> fields) {
+  String name(SetField f) => switch (f) {
+    SetField.weight => 'weight',
+    SetField.reps => 'reps',
+    SetField.minutes || SetField.seconds => 'time',
+    SetField.km || SetField.meters => 'distance',
+  };
+  final names = fields.map(name).toList();
+  final text = names.join(' and ');
+  final plural = names.length > 1 || names.first == 'reps';
+  return '${text[0].toUpperCase()}${text.substring(1)} ${plural ? 'are' : 'is'} optional.';
 }

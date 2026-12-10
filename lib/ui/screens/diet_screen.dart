@@ -553,7 +553,7 @@ class _MealCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Totals.of(entries);
-    final (color, icon) = _mealLook(meal);
+    final color = _mealColor(meal);
     return SoftCard(
       padding: EdgeInsets.zero,
       child: Container(
@@ -573,13 +573,6 @@ class _MealCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  margin: const EdgeInsets.only(right: Space.m),
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                  child: Icon(icon, size: 22, color: Colors.white),
-                ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -657,13 +650,12 @@ class _MealCard extends StatelessWidget {
   }
 }
 
-/// Each meal's colour and icon: sunrise gold, fresh green, berry pink,
-/// evening indigo.
-(Color, IconData) _mealLook(Meal meal) => switch (meal) {
-  Meal.breakfast => (const Color(0xFFE9A23B), Icons.wb_twilight_rounded),
-  Meal.lunch => (const Color(0xFF3FA66B), Icons.lunch_dining_rounded),
-  Meal.snacks => (const Color(0xFFD9668A), Icons.cookie_outlined),
-  Meal.dinner => (const Color(0xFF5B6CC9), Icons.nights_stay_rounded),
+/// Each meal's colour: sunrise gold, fresh green, berry pink, evening indigo.
+Color _mealColor(Meal meal) => switch (meal) {
+  Meal.breakfast => const Color(0xFFE9A23B),
+  Meal.lunch => const Color(0xFF3FA66B),
+  Meal.snacks => const Color(0xFFD9668A),
+  Meal.dinner => const Color(0xFF5B6CC9),
 };
 
 /// Bodyweight: the day's reading, the 7-day average and its trend.

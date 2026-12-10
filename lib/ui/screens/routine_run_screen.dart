@@ -10,6 +10,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../../app.dart';
 import '../../data/routines.dart';
 import '../../data/workout_store.dart';
+import '../../gym/set_fields.dart';
 import '../../gym/day_classifier.dart';
 import '../../gym/gym_catalog.dart';
 import '../../gym/overload.dart';
@@ -69,7 +70,7 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
   @override
   void initState() {
     super.initState();
-    _sets = SetsEditorController(initial: _plannedFor(0));
+    _sets = SetsEditorController(initial: _plannedFor(0), fields: _fieldsFor(0));
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && !_finished) setState(() {});
     });
@@ -123,9 +124,12 @@ class _RoutineRunScreenState extends State<RoutineRunScreen> {
         : it.plannedSets;
   }
 
+  List<SetField> _fieldsFor(int i) =>
+      i < _exercises.length ? setFieldsFor(_exercises[i]) : const [SetField.weight, SetField.reps];
+
   void _goTo(int i) {
     final old = _sets;
-    _sets = SetsEditorController(initial: _plannedFor(i));
+    _sets = SetsEditorController(initial: _plannedFor(i), fields: _fieldsFor(i));
     setState(() => _step = i);
     // The old editor is still on screen until this frame finishes.
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());

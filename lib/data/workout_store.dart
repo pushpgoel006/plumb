@@ -76,23 +76,49 @@ class SavedSet {
   );
 }
 
-/// One set in the gym log. Either value may be missing.
+/// "45 s", "12 min", "1 h 5 min", "2:30".
+String formatSeconds(int s) {
+  if (s < 60) return '$s s';
+  if (s % 60 != 0 && s < 600) return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')} min';
+  final m = (s / 60).round();
+  return m < 60 ? '$m min' : '${m ~/ 60} h${m % 60 == 0 ? '' : ' ${m % 60} min'}';
+}
+
+/// "400 m", "5.2 km".
+String formatMeters(double m) {
+  if (m < 1000) return '${m.round()} m';
+  final km = m / 1000;
+  return '${km == km.roundToDouble() ? km.toStringAsFixed(0) : km.toStringAsFixed(km < 10 ? 2 : 1).replaceFirst(RegExp(r'0$'), '')} km';
+}
+
+/// One set in the gym log. Any value may be missing.
 class LogSet {
-  const LogSet({this.weightKg, this.reps, this.drop = false});
+  const LogSet({this.weightKg, this.reps, this.seconds, this.meters, this.drop = false});
   final double? weightKg;
   final int? reps;
+
+  /// Time, for cardio and holds like a plank.
+  final int? seconds;
+
+  /// Distance, for runs, rides, rows, swims and sled pushes.
+  final double? meters;
 
   /// A drop set: lighter weight straight after the set before, no rest.
   final bool drop;
 
-  bool get isEmpty => weightKg == null && reps == null;
+  bool get isEmpty => weightKg == null && reps == null && seconds == null && meters == null;
 
-  /// "60 kg × 10", "60 kg", "10 reps".
+  /// "60 kg × 10", "60 kg", "10 reps", "30 min · 5.2 km", "45 s".
   String get text {
     final w = weightKg == null ? null : formatWeight(weightKg!);
     final r = reps == null ? null : '$reps';
-    if (w != null && r != null) return '$w × $r';
-    return w ?? '$r reps';
+    final lift = w != null && r != null ? '$w × $r' : (w ?? (r == null ? null : '$r reps'));
+    final parts = [
+      ?lift,
+      ?(seconds == null ? null : formatSeconds(seconds!)),
+      ?(meters == null ? null : formatMeters(meters!)),
+    ];
+    return parts.isEmpty ? '' : parts.join(' · ');
   }
 }
 
@@ -175,7 +201,7 @@ class WorkoutStore {
     final path = p.join(await getDatabasesPath(), 'plumb.db');
     final db = await openDatabase(
       path,
-      version: 8,
+      version: 9,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, from, _) async {
         if (from < 2) await _createLogTables(db);
@@ -185,6 +211,7 @@ class WorkoutStore {
         if (from < 6) await _createPhotoTable(db);
         if (from < 7) await _createV7Columns(db);
         if (from < 8) await _createV8Columns(db);
+        if (from < 9) await _createV9Columns(db);
       },
       onCreate: (db, _) async {
         await _createLogTables(db);
@@ -216,9 +243,16 @@ class WorkoutStore {
         await _createPhotoTable(db);
         await _createV7Columns(db);
         await _createV8Columns(db);
+        await _createV9Columns(db);
       },
     );
     return WorkoutStore._(db);
+  }
+
+  /// Version 9: time and distance on gym sets, for cardio and holds.
+  static Future<void> _createV9Columns(DatabaseExecutor db) async {
+    await db.execute('ALTER TABLE log_sets ADD COLUMN duration_s INTEGER');
+    await db.execute('ALTER TABLE log_sets ADD COLUMN distance_m REAL');
   }
 
   /// Version 8: fat and carbs in the food log, your foods and saved meals.
@@ -782,6 +816,8 @@ class WorkoutStore {
       'idx': (n ?? 0) + 1,
       'weight_kg': set.weightKg,
       'reps': set.reps,
+      'duration_s': set.seconds,
+      'distance_m': set.meters,
       'drop_set': set.drop ? 1 : 0,
     });
   }
@@ -796,6 +832,8 @@ class WorkoutStore {
           'idx': i + 1,
           'weight_kg': sets[i].weightKg,
           'reps': sets[i].reps,
+          'duration_s': sets[i].seconds,
+          'distance_m': sets[i].meters,
           'drop_set': sets[i].drop ? 1 : 0,
         });
       }
@@ -847,6 +885,8 @@ class WorkoutStore {
           'idx': i + 1,
           'weight_kg': sets[i].weightKg,
           'reps': sets[i].reps,
+          'duration_s': sets[i].seconds,
+          'distance_m': sets[i].meters,
           'drop_set': sets[i].drop ? 1 : 0,
         });
       }
@@ -898,6 +938,8 @@ class WorkoutStore {
             LogSet(
               weightKg: (s['weight_kg'] as num?)?.toDouble(),
               reps: s['reps'] as int?,
+              seconds: s['duration_s'] as int?,
+              meters: (s['distance_m'] as num?)?.toDouble(),
               drop: s['drop_set'] == 1,
             ),
           );

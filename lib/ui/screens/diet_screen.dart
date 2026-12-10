@@ -553,88 +553,118 @@ class _MealCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Totals.of(entries);
+    final (color, icon) = _mealLook(meal);
     return SoftCard(
-      padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.s, Space.s),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      padding: EdgeInsets.zero,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.s, Space.s),
+        // Each meal has its own colour, fading in from the top.
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(Radii.card),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [color.withValues(alpha: 0.16), color.withValues(alpha: 0.0)],
+            stops: const [0, 0.6],
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  margin: const EdgeInsets.only(right: Space.m),
+                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  child: Icon(icon, size: 22, color: Colors.white),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(meal.label, style: AppType.heading),
+                      Text(
+                        entries.isEmpty
+                            ? 'Nothing yet'
+                            : '${t.kcal.round()} kcal · ${macros(t.protein, t.carbs, t.fat)}',
+                        style: AppType.small.copyWith(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                if (entries.length > 1)
+                  IconButton(
+                    onPressed: () => onSave(entries),
+                    tooltip: 'Save as a meal',
+                    icon: const Icon(Icons.bookmark_add_outlined, size: 20),
+                    color: Palette.graphite,
+                  ),
+                if (onDescribe != null)
+                  IconButton(
+                    onPressed: onDescribe,
+                    tooltip: 'Describe what you ate',
+                    icon: Icon(Icons.auto_awesome_rounded, size: 20, color: Palette.accent2),
+                  ),
+                IconButton.filled(
+                  onPressed: onAdd,
+                  tooltip: 'Add to ${meal.label.toLowerCase()}',
+                  icon: const Icon(Icons.add_rounded),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Palette.accent,
+                    foregroundColor: Palette.onAccent,
+                  ),
+                ),
+              ],
+            ),
+            for (final e in entries)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.xs),
+                child: Row(
                   children: [
-                    Text(meal.label, style: AppType.heading),
-                    Text(
-                      entries.isEmpty
-                          ? 'Nothing yet'
-                          : '${t.kcal.round()} kcal · ${macros(t.protein, t.carbs, t.fat)}',
-                      style: AppType.small.copyWith(fontSize: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            e.name,
+                            style: AppType.body,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            '${cleanUnit(e.amountText)} · ${e.kcal.round()} kcal · '
+                            '${macros(e.protein, e.carbs, e.fat)}',
+                            style: AppType.small.copyWith(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => onDelete(e),
+                      tooltip: 'Remove',
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      color: Palette.graphite,
                     ),
                   ],
                 ),
               ),
-              if (entries.length > 1)
-                IconButton(
-                  onPressed: () => onSave(entries),
-                  tooltip: 'Save as a meal',
-                  icon: const Icon(Icons.bookmark_add_outlined, size: 20),
-                  color: Palette.graphite,
-                ),
-              if (onDescribe != null)
-                IconButton(
-                  onPressed: onDescribe,
-                  tooltip: 'Describe what you ate',
-                  icon: Icon(Icons.auto_awesome_rounded, size: 20, color: Palette.accent2),
-                ),
-              IconButton.filled(
-                onPressed: onAdd,
-                tooltip: 'Add to ${meal.label.toLowerCase()}',
-                icon: const Icon(Icons.add_rounded),
-                style: IconButton.styleFrom(
-                  backgroundColor: Palette.accent,
-                  foregroundColor: Palette.onAccent,
-                ),
-              ),
-            ],
-          ),
-          for (final e in entries)
-            Padding(
-              padding: const EdgeInsets.only(top: Space.xs),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          e.name,
-                          style: AppType.body,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          '${cleanUnit(e.amountText)} · ${e.kcal.round()} kcal · '
-                          '${macros(e.protein, e.carbs, e.fat)}',
-                          style: AppType.small.copyWith(fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => onDelete(e),
-                    tooltip: 'Remove',
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                    color: Palette.graphite,
-                  ),
-                ],
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
+
+/// Each meal's colour and icon: sunrise gold, fresh green, berry pink,
+/// evening indigo.
+(Color, IconData) _mealLook(Meal meal) => switch (meal) {
+  Meal.breakfast => (const Color(0xFFE9A23B), Icons.wb_twilight_rounded),
+  Meal.lunch => (const Color(0xFF3FA66B), Icons.lunch_dining_rounded),
+  Meal.snacks => (const Color(0xFFD9668A), Icons.cookie_outlined),
+  Meal.dinner => (const Color(0xFF5B6CC9), Icons.nights_stay_rounded),
+};
 
 /// Bodyweight: the day's reading, the 7-day average and its trend.
 class _WeightCard extends StatelessWidget {

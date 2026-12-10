@@ -11,6 +11,7 @@ import '../../gym/gym_catalog.dart';
 import '../../gym/strength.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/exercise_icon.dart';
 import '../widgets/soft_card.dart';
 import 'guide_screen.dart';
 
@@ -64,7 +65,13 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.huge),
             children: [
-              Text(ex.name, style: AppType.display),
+              Row(
+                children: [
+                  ExerciseIcon(ex, size: 64),
+                  const SizedBox(width: Space.l),
+                  Expanded(child: Text(ex.name, style: AppType.display)),
+                ],
+              ),
               const SizedBox(height: Space.xs),
               Text(
                 '${ex.equipment.label}. ${ex.musclesText}'

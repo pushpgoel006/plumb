@@ -2,6 +2,7 @@ import '../data/workout_store.dart';
 import '../engine/exercise.dart';
 import '../engine/exercises.dart';
 import '../engine/fatigue.dart';
+import '../engine/rep_counter.dart' show RepRecord;
 import 'activity.dart' show dayOf;
 
 /// One set of the latest session, for the set-by-set list.
@@ -21,6 +22,7 @@ class FormReport {
     required this.sets,
     required this.last,
     required this.lastSession,
+    this.lastSetReps = const [],
     this.latestScore,
     this.scoreChange,
     this.topFault,
@@ -59,6 +61,9 @@ class FormReport {
   final int? breakdownRep;
 
   final List<SetLine> lastSession;
+
+  /// Every rep of the latest set, in order, for the rep strip.
+  final List<RepRecord> lastSetReps;
 
   /// One report per exercise you have counted, most recent first.
   static List<FormReport> build(List<SavedSet> sets, List<RepRow> reps, DateTime now) {
@@ -181,6 +186,12 @@ class FormReport {
       depthBefore: depthBefore,
       averageRep: averageRep,
       breakdownRep: breakdown,
+      lastSetReps: [
+        for (final r in [
+          ...?repsBySet[sets.last.id],
+        ]..sort((a, b) => a.rep.index.compareTo(b.rep.index)))
+          r.rep,
+      ],
       lastSession: [
         for (final s in latest)
           SetLine(fullReps: s.fullReps, shortReps: s.shortReps, score: s.formScore),

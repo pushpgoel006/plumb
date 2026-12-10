@@ -11,6 +11,7 @@ import '../../gym/suggestion.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
+import '../widgets/exercise_icon.dart';
 import '../widgets/settings_button.dart';
 import '../widgets/anatomy_model.dart';
 import '../widgets/front_back_switch.dart';
@@ -207,6 +208,9 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
             if (data == null)
               const SizedBox(height: 460)
             else ...[
+              // The streak first: it's what keeps you coming back.
+              _GoalCard(trainingDays: {for (final e in data.events) dayOf(e.at)}),
+              const SizedBox(height: Space.l),
               _RecoveryCard(
                 recovery: data.recovery,
                 back: _back,
@@ -226,8 +230,7 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
               _SuggestionCard(suggestion: data.suggestion, onStart: () => _start(data.suggestion)),
               const SizedBox(height: Space.l),
               _DietLine(eaten: data.eaten, onTap: widget.onOpenDiet),
-              const SizedBox(height: Space.l),
-              _GoalCard(trainingDays: {for (final e in data.events) dayOf(e.at)}),
+
               const SizedBox(height: Space.l),
               WeeklyReportCard(key: ValueKey(widget.revision), onOpen: _push),
             ],
@@ -408,11 +411,7 @@ class _SuggestionCard extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: Space.xs),
                   child: Row(
                     children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(color: Palette.accent, shape: BoxShape.circle),
-                      ),
+                      ExerciseIcon(e, size: 30),
                       const SizedBox(width: Space.m),
                       Expanded(child: Text(e.name, style: AppType.bodyStrong)),
                     ],

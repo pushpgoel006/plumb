@@ -370,7 +370,11 @@ Future<WeeklyReport> writeWeeklyReport(WeekStats stats, {CoachAi? ai}) async {
 /// chest" → "Train chest").
 String _withoutLead(String text, String lead) {
   final t = text.trim();
-  final m = RegExp('^${RegExp.escape(lead)}' r'[,:]?\s+', caseSensitive: false).firstMatch(t);
+  final m = RegExp(
+    '^${RegExp.escape(lead)}'
+    r'[,:]?\s+',
+    caseSensitive: false,
+  ).firstMatch(t);
   if (m == null) return t;
   final rest = t.substring(m.end);
   return rest.isEmpty ? t : '${rest[0].toUpperCase()}${rest.substring(1)}';

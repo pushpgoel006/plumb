@@ -56,22 +56,36 @@ class GymReminderCard extends StatelessWidget {
               ),
               if (r.enabled) ...[
                 const SizedBox(height: Space.m),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('Gym time', style: AppType.bodyStrong),
-                  subtitle: Text(
-                    'Reminder at ${_fmt(context, r.minutes - 30)}',
-                    style: AppType.small,
-                  ),
-                  trailing: OutlinedButton(
-                    onPressed: () async {
-                      final picked = await showTimePicker(context: context, initialTime: time);
-                      if (picked != null && context.mounted) {
-                        await _save(context, r.copyWith(minutes: picked.hour * 60 + picked.minute));
-                      }
-                    },
-                    child: Text(time.format(context)),
-                  ),
+                // A plain row: the theme makes outlined buttons full width,
+                // which squeezed the label in a ListTile.
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Gym time', style: AppType.bodyStrong),
+                          Text(
+                            'Reminder at ${_fmt(context, r.minutes - 30)}',
+                            style: AppType.small,
+                          ),
+                        ],
+                      ),
+                    ),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final picked = await showTimePicker(context: context, initialTime: time);
+                        if (picked != null && context.mounted) {
+                          await _save(
+                            context,
+                            r.copyWith(minutes: picked.hour * 60 + picked.minute),
+                          );
+                        }
+                      },
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(110, 44)),
+                      child: Text(time.format(context)),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: Space.s),
                 Row(

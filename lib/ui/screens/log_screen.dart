@@ -13,6 +13,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
 import '../../gym/strength.dart';
+import '../widgets/exercise_icon.dart';
 import '../widgets/category_icon.dart';
 import '../widgets/settings_button.dart';
 import '../widgets/log_sheet.dart';
@@ -318,22 +319,6 @@ class _LogScreenState extends State<LogScreen> {
                 onDelete: _delete,
                 onEdit: _edit,
               ),
-              const SizedBox(height: Space.m),
-              // Routines right under the day, folded but highlighted.
-              _RoutinesSection(
-                open: _routinesOpen,
-                onToggle: () => setState(() => _routinesOpen = !_routinesOpen),
-                routines: _routines,
-                next: _nextRoutine,
-                canSaveToday: _today.isNotEmpty,
-                saveLabel: _isToday ? 'Save today as a routine' : 'Save this day as a routine',
-                onStart: _startRoutine,
-                onEdit: (r) => _openEditor(r),
-                onNew: () => _openEditor(null),
-                onPlan: _makePlan,
-                onSaveToday: () =>
-                    _openEditor(Routine(name: '', items: routineItemsFromEntries(_today))),
-              ),
               const SizedBox(height: Space.l),
               _SearchField(controller: _search, onChanged: () => setState(() {})),
               const SizedBox(height: Space.m),
@@ -341,7 +326,7 @@ class _LogScreenState extends State<LogScreen> {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, navClearance),
+          padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, 0),
           sliver: searching
               ? (matches.isEmpty
                     ? SliverToBoxAdapter(
@@ -390,6 +375,28 @@ class _LogScreenState extends State<LogScreen> {
                       ),
                   ],
                 ),
+        ),
+        // Routines at the end, folded but highlighted.
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(Space.gutter, Space.s, Space.gutter, navClearance),
+          sliver: SliverToBoxAdapter(
+            child: searching
+                ? const SizedBox.shrink()
+                : _RoutinesSection(
+                    open: _routinesOpen,
+                    onToggle: () => setState(() => _routinesOpen = !_routinesOpen),
+                    routines: _routines,
+                    next: _nextRoutine,
+                    canSaveToday: _today.isNotEmpty,
+                    saveLabel: _isToday ? 'Save today as a routine' : 'Save this day as a routine',
+                    onStart: _startRoutine,
+                    onEdit: (r) => _openEditor(r),
+                    onNew: () => _openEditor(null),
+                    onPlan: _makePlan,
+                    onSaveToday: () =>
+                        _openEditor(Routine(name: '', items: routineItemsFromEntries(_today))),
+                  ),
+          ),
         ),
       ],
     );
@@ -736,6 +743,8 @@ class _ExerciseRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.m, Space.s),
         child: Row(
           children: [
+            ExerciseIcon(exercise, size: 40),
+            const SizedBox(width: Space.m),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -938,6 +947,18 @@ class _RoutineCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppType.small.copyWith(fontSize: 12),
+                ),
+                const SizedBox(height: Space.s),
+                Row(
+                  children: [
+                    for (final ex in [
+                      for (final it in routine.items) ?gymExerciseById(it.exerciseId),
+                    ].take(5))
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: ExerciseIcon(ex, size: 28),
+                      ),
+                  ],
                 ),
               ],
             ),

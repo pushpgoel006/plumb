@@ -10,7 +10,9 @@ import '../../gym/muscles.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
+import '../../engine/rep_counter.dart' show RepRecord;
 import '../../gym/form_coach.dart';
+import '../widgets/exercise_icon.dart';
 import '../widgets/camera_sheet.dart';
 import '../widgets/category_icon.dart';
 import '../widgets/settings_button.dart';
@@ -480,7 +482,8 @@ class _TrainerCard extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0xFF4B433C), Color(0xFF1D1916)],
+                    // A warm coral glow behind the model.
+                    colors: [Color(0xFF6B3A30), Color(0xFF3A2420), Color(0xFF1D1916)],
                   ),
                 ),
                 child: Stack(
@@ -1201,6 +1204,8 @@ class _StrengthRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.m),
       child: Row(
         children: [
+          ExerciseIcon(item.exercise, size: 40),
+          const SizedBox(width: Space.m),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1305,70 +1310,29 @@ class _FormCardState extends State<_FormCard> {
   @override
   Widget build(BuildContext context) {
     final r = widget.report;
-    final when = DateFormat('d MMM').format(r.last);
-    Widget point(IconData icon, String title, String body) => Padding(
-      padding: const EdgeInsets.only(top: Space.m),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(color: Palette.highlight, shape: BoxShape.circle),
-            child: Icon(icon, size: 18, color: Palette.accent),
-          ),
-          const SizedBox(width: Space.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: AppType.bodyStrong),
-                Text(body, style: AppType.small.copyWith(color: Palette.slate)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-
     final fault = r.topFault;
     final depth = r.depthNow ?? r.depthBefore;
     return SoftCard(
       onTap: () => setState(() => _open = !_open),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
+              _ScoreRing(score: r.latestScore, change: r.scoreChange),
+              const SizedBox(width: Space.m),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(r.spec.name, style: AppType.heading),
                     Text(
-                      '${r.sets} ${r.sets == 1 ? 'set' : 'sets'} counted · last $when',
+                      '${r.sets} ${r.sets == 1 ? 'set' : 'sets'} · ${DateFormat('d MMM').format(r.last)}',
                       style: AppType.small,
                     ),
                   ],
                 ),
               ),
-              if (r.latestScore != null)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('${r.latestScore}', style: AppType.title),
-                    Text(
-                      r.scoreChange == null || r.scoreChange == 0
-                          ? 'form'
-                          : 'form ${r.scoreChange! > 0 ? '+' : ''}${r.scoreChange}',
-                      style: AppType.small.copyWith(
-                        color: (r.scoreChange ?? 0) > 0 ? Palette.accent : Palette.graphite,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              const SizedBox(width: Space.s),
               AnimatedRotation(
                 turns: _open ? 0.5 : 0,
                 duration: const Duration(milliseconds: 200),
@@ -1377,46 +1341,247 @@ class _FormCardState extends State<_FormCard> {
             ],
           ),
           if (_open) ...[
-            point(
-              Icons.build_circle_outlined,
-              'Fix first',
-              fault == null
-                  ? 'No repeated faults in your recent sets. Keep it up.'
-                  : '${fault.summary} on ${(100 * r.topFaultShare!).round()}% of reps. '
-                        '${fault.cue.replaceAll(RegExp(r'[.!]+$'), '')}.',
+            const SizedBox(height: Space.l),
+            if (r.lastSetReps.isNotEmpty) _RepStrip(reps: r.lastSetReps, slip: r.breakdownRep),
+            const SizedBox(height: Space.m),
+            Row(
+              children: [
+                if (depth != null)
+                  Expanded(
+                    child: _DepthGauge(
+                      now: depth,
+                      before: r.depthNow != null ? r.depthBefore : null,
+                    ),
+                  ),
+                if (depth != null && r.averageRep != null) const SizedBox(width: Space.m),
+                if (r.averageRep case final d?)
+                  Expanded(
+                    child: _MetricTile(
+                      icon: Icons.timer_outlined,
+                      value: '${(d.inMilliseconds / 1000).toStringAsFixed(1)}s',
+                      label: 'per rep',
+                    ),
+                  ),
+              ],
             ),
-            if (depth != null)
-              point(
-                Icons.straighten_rounded,
-                'Depth',
-                r.depthNow != null && r.depthBefore != null
-                    ? '${r.depthNow}% of the full range this week, '
-                          '${r.depthNow! >= r.depthBefore! ? 'up' : 'down'} from ${r.depthBefore}%.'
-                    : 'You reach $depth% of the full range on average.',
+            const SizedBox(height: Space.m),
+            if (fault != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
+                decoration: BoxDecoration(
+                  color: Palette.fault.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(Radii.inner),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.build_circle_outlined, size: 20, color: Palette.fault),
+                    const SizedBox(width: Space.s),
+                    Expanded(
+                      child: Text(
+                        fault.cue.replaceAll(RegExp(r'[.!]+$'), ''),
+                        style: AppType.bodyStrong,
+                      ),
+                    ),
+                    Text(
+                      '${(100 * r.topFaultShare!).round()}%',
+                      style: AppType.heading.copyWith(color: Palette.fault),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Row(
+                children: [
+                  Icon(Icons.verified_rounded, size: 20, color: Palette.accent2),
+                  const SizedBox(width: Space.s),
+                  Text('Clean form lately', style: AppType.bodyStrong),
+                ],
               ),
-            if (r.averageRep != null || r.breakdownRep != null)
-              point(
-                Icons.timer_outlined,
-                'Tempo and fatigue',
-                [
-                  if (r.averageRep case final d?)
-                    'About ${(d.inMilliseconds / 1000).toStringAsFixed(1)} s a rep.',
-                  if (r.breakdownRep case final n?)
-                    'Form usually slips from rep $n, so a set of ${n - 1} keeps it clean.'
-                  else
-                    'Form holds through your sets.',
-                ].join(' '),
-              ),
-            point(
-              Icons.list_alt_rounded,
-              'Last session',
-              [
-                for (final (i, l) in r.lastSession.indexed)
-                  'Set ${i + 1}: ${l.fullReps} full${l.shortReps > 0 ? ', ${l.shortReps} short' : ''}'
-                      '${l.score == null ? '' : ' · score ${l.score}'}',
-              ].join('\n'),
-            ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The form score as a ring, with its change underneath.
+class _ScoreRing extends StatelessWidget {
+  const _ScoreRing({this.score, this.change});
+  final int? score;
+  final int? change;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = score;
+    return SizedBox(
+      width: 60,
+      height: 60,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          SizedBox.expand(
+            child: CircularProgressIndicator(
+              value: s == null ? 0 : s / 100,
+              strokeWidth: 6,
+              strokeCap: StrokeCap.round,
+              color: (s ?? 0) >= 85 ? Palette.accent2 : Palette.accent,
+              backgroundColor: Palette.inset,
+            ),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(s == null ? '–' : '$s', style: AppType.heading.copyWith(height: 1)),
+              if (change != null && change != 0)
+                Text(
+                  '${change! > 0 ? '▲' : '▼'}${change!.abs()}',
+                  style: AppType.small.copyWith(
+                    fontSize: 10,
+                    color: change! > 0 ? Palette.accent2 : Palette.graphite,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One dot per rep of the last set: full and clean, full with a fault, or
+/// short. Where form slips shows at a glance.
+class _RepStrip extends StatelessWidget {
+  const _RepStrip({required this.reps, this.slip});
+  final List<RepRecord> reps;
+  final int? slip;
+
+  @override
+  Widget build(BuildContext context) {
+    final good = Palette.accent2;
+    final warn = Palette.fault;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final r in reps)
+              Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: !r.full
+                      ? Colors.transparent
+                      : r.faultIds.isEmpty
+                      ? good
+                      : warn,
+                  border: r.full ? null : Border.all(color: Palette.graphite, width: 2),
+                ),
+                child: Text(
+                  '${r.index}',
+                  style: AppType.small.copyWith(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: r.full ? Colors.white : Palette.graphite,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: Space.xs),
+        Text(
+          slip == null ? 'Last set, rep by rep' : 'Last set · form slips around rep $slip',
+          style: AppType.small.copyWith(fontSize: 12),
+        ),
+      ],
+    );
+  }
+}
+
+/// Depth as a filled gauge, with last week's mark.
+class _DepthGauge extends StatelessWidget {
+  const _DepthGauge({required this.now, this.before});
+  final int now;
+  final int? before;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(Space.m),
+      decoration: BoxDecoration(
+        color: Palette.inset,
+        borderRadius: BorderRadius.circular(Radii.inner),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.straighten_rounded, size: 18, color: Palette.accent),
+              const SizedBox(width: 6),
+              Text('$now%', style: AppType.heading),
+              if (before != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  '${now >= before! ? '▲' : '▼'}${(now - before!).abs()}',
+                  style: AppType.small.copyWith(
+                    fontSize: 11,
+                    color: now >= before! ? Palette.accent2 : Palette.graphite,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: (now / 100).clamp(0.0, 1.0),
+              minHeight: 8,
+              color: Palette.accent,
+              backgroundColor: Palette.surface,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text('depth', style: AppType.small.copyWith(fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
+/// A big number with an icon and a one-word label.
+class _MetricTile extends StatelessWidget {
+  const _MetricTile({required this.icon, required this.value, required this.label});
+  final IconData icon;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(Space.m),
+      decoration: BoxDecoration(
+        color: Palette.inset,
+        borderRadius: BorderRadius.circular(Radii.inner),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: Palette.accent),
+              const SizedBox(width: 6),
+              Text(value, style: AppType.heading),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Text(label, style: AppType.small.copyWith(fontSize: 12)),
         ],
       ),
     );

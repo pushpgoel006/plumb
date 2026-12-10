@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 
 /// Design tokens. Every colour, size, radius and shadow in the app comes from here.
 ///
-/// Light: soft light-grey surfaces, white rounded cards that float on gentle
-/// shadows, near-black type, and one warm orange accent.
-/// Dark (warm tones): soft black background, warm beige type, muted coral as
-/// the accent, golden yellow as the second accent, burnt orange for presses.
+/// Accents (both modes): crimson #8E1523, burnt orange #CE4F2F for rings and
+/// presses, peach #E29B6A for AI and achievements, pink #F3B6B6 for soft
+/// highlights. Light mode: light-grey surfaces and white cards; dark mode:
+/// soft black background and warm beige type.
 ///
 /// [Palette] follows the current mode; [Fixed] never changes, for the camera
 /// and 3D stages that are dark in both modes.
@@ -34,24 +34,31 @@ abstract final class Palette {
   /// Hairlines, inactive bars, short reps.
   static Color get rule => dark ? const Color(0xFF4A4541) : Fixed.rule;
 
-  /// The accent: warm orange in light mode, muted coral in dark.
-  static Color get accent => dark ? const Color(0xFFFF6F61) : Fixed.accent;
+  /// The accent: crimson (lifted in dark mode so it reads on black).
+  static Color get accent => dark ? const Color(0xFFC2394A) : const Color(0xFF8E1523);
 
-  /// Lighter (in dark mode, dimmer) tints of the accent, for chart steps.
-  static Color get accentSoft => dark ? const Color(0xFFB8574E) : Fixed.accentSoft;
-  static Color get accentPale => dark ? const Color(0xFF5E332E) : Fixed.accentPale;
+  /// Chart steps: burnt orange, and a pink tint (dim in dark mode).
+  static Color get accentSoft => const Color(0xFFCE4F2F);
+  static Color get accentPale => dark ? const Color(0xFF5A2A2E) : const Color(0xFFF3B6B6);
 
-  /// Second accent: golden yellow in dark mode, amber in light.
-  static Color get accent2 => dark ? const Color(0xFFDAA520) : const Color(0xFFE39B2D);
+  /// Rings and progress bars: burnt orange.
+  static Color get ring => const Color(0xFFCE4F2F);
+
+  /// Second accent, peach: AI, records and goals met.
+  static Color get accent2 => const Color(0xFFE29B6A);
+
+  /// Soft highlight behind chips and featured cards: pink.
+  static Color get highlight =>
+      dark ? const Color(0xFFF3B6B6).withValues(alpha: 0.14) : const Color(0x55F3B6B6);
 
   /// Pressed and hovered states: burnt orange.
-  static Color get press => dark ? const Color(0xFFFF4500) : Fixed.accent;
+  static Color get press => const Color(0xFFCE4F2F);
 
-  /// Text and icons on the accent.
-  static Color get onAccent => dark ? const Color(0xFF1C1C1C) : Fixed.onAccent;
+  /// Text and icons on the accent: cream.
+  static Color get onAccent => const Color(0xFFF5E8D8);
 
   /// Form faults and warnings.
-  static Color get fault => dark ? const Color(0xFFFF4500) : Fixed.fault;
+  static Color get fault => const Color(0xFFE5484D);
 }
 
 /// The light-mode colours as constants, for the parts that look the same in
@@ -64,9 +71,9 @@ abstract final class Fixed {
   static const slateRaised = Color(0xFF3A3A3C);
   static const graphite = Color(0xFF7C7C80);
   static const rule = Color(0xFFD2D2D4);
-  static const accent = Color(0xFFE5603B);
-  static const accentSoft = Color(0xFFF09A7E);
-  static const accentPale = Color(0xFFF6C7B6);
+  static const accent = Color(0xFFCE4F2F);
+  static const accentSoft = Color(0xFFE29B6A);
+  static const accentPale = Color(0xFFF3B6B6);
   static const onAccent = Color(0xFFFFFFFF);
   static const fault = Color(0xFFC62F2F);
 }

@@ -209,13 +209,34 @@ class WeekStats {
     final untrained = [
       for (final m in MuscleGroup.values)
         if (!minor.contains(m) && (setsByMuscle[m] ?? 0) == 0)
-          '${m.label.toLowerCase()} (not trained this week)',
+          '${m.label.toLowerCase()} (not trained)',
     ];
     final light = [
       for (final m in lowVolume)
         if (!minor.contains(m)) '${m.label.toLowerCase()} (needs more sets)',
     ];
     return [...untrained, ...light].take(3).toList();
+  }
+
+  /// The "Missed" point, worked out here rather than by the model so it is
+  /// always complete: every main muscle that got no work, or the lightest
+  /// ones when everything was trained.
+  String get missedLine {
+    const minor = {MuscleGroup.forearms, MuscleGroup.obliques};
+    final untrained = [
+      for (final m in MuscleGroup.values)
+        if (!minor.contains(m) && (setsByMuscle[m] ?? 0) == 0) m.label.toLowerCase(),
+    ];
+    String list(List<String> xs) =>
+        xs.length == 1 ? xs.first : '${xs.take(xs.length - 1).join(', ')} and ${xs.last}';
+    if (untrained.isNotEmpty) return 'Not trained: ${list(untrained)}.';
+    final light = [
+      for (final m in lowVolume)
+        if (!minor.contains(m)) m.label.toLowerCase(),
+    ];
+    if (light.isNotEmpty)
+      return 'Every muscle trained; lightest on ${list(light.take(3).toList())}.';
+    return 'Every muscle group got plenty of work.';
   }
 
   /// The few facts the model writes the report from. Small local models mix
@@ -225,7 +246,7 @@ class WeekStats {
     'day_types': dayTypes,
     'total_sets': totalSets,
     if (previousTotalSets > 0)
-      'change_from_last_week':
+      'change_from_week_before':
           '${totalSets >= previousTotalSets ? '+' : ''}${totalSets - previousTotalSets} sets',
     if (records.isNotEmpty) 'records': records.take(3).toList(),
     'camera_form_score': ?averageForm,
@@ -297,17 +318,26 @@ Future<WeeklyReport> writeWeeklyReport(WeekStats stats, {CoachAi? ai}) async {
       byCoach: false,
     );
   }
+  // A finished week is "that week"; the current one is "so far this week".
+  final finished = !DateTime.now().isBefore(stats.weekEnd);
+  final period = finished
+      ? 'This is a finished past week: call it "that week" and the one before it '
+            '"the week before". Never say "this week" or "last week".'
+      : 'This week is still going: call it "so far this week" and the one before it '
+            '"last week".';
   try {
     final raw = await coach.complete(
       json: true,
       system:
-          'You are the coach in Plumb, a workout app. Sum up the week from the FACTS in three '
-          'short points. Reply with JSON only: {"win": string, "missed": string, "next": '
-          'string}. Each is ONE plain sentence under 16 words, speaking to the user as "you". '
-          'win: the best thing (records, more sets than last week, good form or diet only if in '
-          'the FACTS). missed: the main gap (focus_next_week, or protein missed on most days if '
-          'the diet line shows it). next: one concrete focus for next week. Use only the FACTS; '
-          'no other numbers, exercises or muscles; no set counts to aim for.',
+          'You are the coach in Plumb, a workout app. From the FACTS write two short points. '
+          'Reply with JSON only: {"win": string, "next": string}. Each is ONE plain sentence '
+          'under 16 words, speaking to the user as "you". $period '
+          'win: the single best thing that is in the FACTS: a record, more sets than the week '
+          'before, the camera form score, or the diet line. If days_trained is 1 or 2, say '
+          'honestly that it was a light week and name what was done. '
+          'next: one concrete focus for the coming week from focus_next_week (or protein, if '
+          'the diet line shows it was missed on most days); do not start with "Next week". '
+          'Use only the FACTS: no other numbers, exercises or muscles, and no set counts.',
       prompt: 'FACTS:\n${const JsonEncoder.withIndent(' ').convert(stats.promptFacts())}',
       temperature: 0.1,
     );
@@ -316,8 +346,7 @@ Future<WeeklyReport> writeWeeklyReport(WeekStats stats, {CoachAi? ai}) async {
         ? raw
         : [
             if (points['win'] case final String w when w.trim().isNotEmpty) '• Win: ${w.trim()}',
-            if (points['missed'] case final String m when m.trim().isNotEmpty)
-              '• Missed: ${m.trim()}',
+            '• Missed: ${stats.missedLine}',
             if (points['next'] case final String n when n.trim().isNotEmpty)
               '• Next week: ${_withoutLead(n, 'next week')}',
           ].join('\n');
@@ -341,7 +370,7 @@ Future<WeeklyReport> writeWeeklyReport(WeekStats stats, {CoachAi? ai}) async {
 /// chest" → "Train chest").
 String _withoutLead(String text, String lead) {
   final t = text.trim();
-  final m = RegExp('^${RegExp.escape(lead)}[,:]?\s+', caseSensitive: false).firstMatch(t);
+  final m = RegExp('^${RegExp.escape(lead)}' r'[,:]?\s+', caseSensitive: false).firstMatch(t);
   if (m == null) return t;
   final rest = t.substring(m.end);
   return rest.isEmpty ? t : '${rest[0].toUpperCase()}${rest.substring(1)}';

@@ -58,12 +58,13 @@ class PlumbWidget : HomeWidgetProvider() {
         val bg = if (dark) 0xFF1C1C1C.toInt() else 0xFFF8F8F8.toInt()
         val text = if (dark) 0xFFF5E8D8.toInt() else 0xFF1C1C1E.toInt()
         val muted = if (dark) 0xFFB8AA99.toInt() else 0xFF7C7C80.toInt()
-        val protein = if (dark) 0xFFFF6F61.toInt() else 0xFFE5603B.toInt()
-        val kcal = if (dark) 0xFFDAA520.toInt() else 0xFFD4A017.toInt()
-        val week = if (dark) 0xFF6CC08A.toInt() else 0xFF3FA864.toInt()
-        val over = if (dark) 0xFFFF4500.toInt() else 0xFFC62F2F.toInt()
-        val pill = if (dark) 0xFF2A2725.toInt() else 0xFFECECEC.toInt()
-        val onAccent = if (dark) 0xFF1C1C1C.toInt() else 0xFFFFFFFF.toInt()
+        // The palette: crimson, burnt orange, peach, pink.
+        val protein = if (dark) 0xFFC2394A.toInt() else 0xFF8E1523.toInt()
+        val kcal = 0xFFCE4F2F.toInt()
+        val week = 0xFFE29B6A.toInt()
+        val over = 0xFFE5484D.toInt()
+        val pill = if (dark) 0xFF2A2725.toInt() else 0xFFF6DCDC.toInt()
+        val onAccent = 0xFFF5E8D8.toInt()
     }
 
     /** Everything the widget shows, worked out once per update. */

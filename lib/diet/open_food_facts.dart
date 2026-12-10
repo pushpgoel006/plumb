@@ -92,3 +92,36 @@ Future<ScannedFood?> lookUpBarcode(String code, {http.Client? client}) async {
   }
   return ScannedFood.fromJson(jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, Object?>);
 }
+
+/// Packaged foods matching [query] on Open Food Facts, for brands the food
+/// list doesn't have (Amul, Haldiram's, MTR…). Only the search words are sent.
+Future<List<ScannedFood>> searchOpenFoodFacts(String query, {http.Client? client}) async {
+  final c = client ?? http.Client();
+  final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', {
+    'search_terms': query,
+    'search_simple': '1',
+    'action': 'process',
+    'json': '1',
+    'page_size': '15',
+    'fields': 'product_name,brands,nutriments,serving_size,serving_quantity',
+  });
+  final http.Response r;
+  try {
+    r = await c
+        .get(uri, headers: {'User-Agent': 'Plumb/1.0 (personal fitness app)'})
+        .timeout(const Duration(seconds: 15));
+  } on TimeoutException {
+    throw const FoodLookupFailed('Open Food Facts took too long. Check your internet.');
+  } catch (_) {
+    throw const FoodLookupFailed('Could not reach Open Food Facts. Check your internet.');
+  }
+  if (r.statusCode != 200) {
+    throw FoodLookupFailed('Open Food Facts answered with error ${r.statusCode}.');
+  }
+  final products = (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['products'];
+  if (products is! List) return const [];
+  return [
+    for (final p in products)
+      if (p is Map) ?ScannedFood.fromJson({'status': 1, 'product': p}),
+  ];
+}

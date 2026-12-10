@@ -8,6 +8,7 @@ import 'diet/targets.dart';
 import 'gym/consistency.dart';
 import 'gym/splits.dart';
 import 'ai/ai_settings.dart';
+import 'reminders/reminders.dart';
 import 'theme/theme_mode.dart';
 import 'ui/widgets/rest_timer.dart';
 
@@ -23,5 +24,6 @@ Future<void> main() async {
   await loadWeeklyGoal();
   await loadTrainingSplit();
   await loadGroqKey();
+  await loadGymReminder();
   runApp(AppScope(store: store, child: const PlumbApp()));
 }

@@ -11,6 +11,7 @@ import '../../gym/suggestion.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
+import '../widgets/settings_button.dart';
 import '../widgets/anatomy_model.dart';
 import '../widgets/front_back_switch.dart';
 import '../widgets/muscle_sheet.dart';
@@ -198,6 +199,8 @@ class _TodayScreenState extends State<TodayScreen> with AutomaticKeepAliveClient
                   ),
                 ),
                 const ThemeToggleButton(),
+                const SizedBox(width: Space.s),
+                SettingsButton(onClosed: widget.onSetSaved),
               ],
             ),
             const SizedBox(height: Space.l),

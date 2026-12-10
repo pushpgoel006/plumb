@@ -6,10 +6,15 @@ import '../../data/workout_store.dart';
 import '../../gym/activity.dart';
 import '../../gym/day_classifier.dart';
 import '../../gym/gym_catalog.dart';
+import '../../gym/recovery.dart';
+import '../../gym/splits.dart';
+import '../../gym/suggestion.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
 import '../../gym/strength.dart';
+import '../widgets/category_icon.dart';
+import '../widgets/settings_button.dart';
 import '../widgets/log_sheet.dart';
 import '../widgets/pr_celebration.dart';
 import 'exercise_detail_screen.dart';
@@ -18,7 +23,6 @@ import '../../data/routines.dart';
 import 'routine_editor_screen.dart';
 import 'plan_generator_screen.dart';
 import 'routine_run_screen.dart';
-import 'settings_screen.dart';
 import '../../engine/exercises.dart';
 import 'guide_screen.dart';
 import 'setup_screen.dart';
@@ -86,11 +90,26 @@ class _LogScreenState extends State<LogScreen> {
     for (final e in recent) {
       usage[e.exerciseId] = (usage[e.exerciseId] ?? 0) + 1;
     }
+    // The routine "What should I train today?" would start, for the Next chip.
+    final now = DateTime.now();
+    final events = trainingEvents(
+      cameraSets: await store.sets(since: now.subtract(const Duration(days: 120)), limit: 5000),
+      logEntries: recent,
+    );
+    final next = routines.isEmpty
+        ? null
+        : suggestTraining(
+            recovery: RecoveryMap.compute(events, now),
+            events: events,
+            routines: routines,
+            split: trainingSplit.value,
+          ).routine;
     if (mounted) {
       setState(() {
         _today = entries;
         _routines = routines;
         _usage = usage;
+        _nextRoutine = next;
       });
     }
   }
@@ -226,6 +245,9 @@ class _LogScreenState extends State<LogScreen> {
 
   bool _routinesOpen = false;
 
+  /// The routine to do next, when your split or routines point to one.
+  Routine? _nextRoutine;
+
   void _toggle(GymCategory c) => setState(() => _open.contains(c) ? _open.remove(c) : _open.add(c));
 
   @override
@@ -255,18 +277,12 @@ class _LogScreenState extends State<LogScreen> {
                   ),
                   const ThemeToggleButton(),
                   const SizedBox(width: Space.s),
-                  IconButton(
-                    onPressed: () async {
-                      await Navigator.of(
-                        context,
-                      ).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
+                  SettingsButton(
+                    onClosed: () async {
                       // A restore may have replaced everything.
                       await _loadToday();
                       widget.onLogged();
                     },
-                    tooltip: 'Settings',
-                    icon: const Icon(Icons.settings_outlined),
-                    style: IconButton.styleFrom(backgroundColor: Palette.surface),
                   ),
                 ],
               ),
@@ -302,6 +318,22 @@ class _LogScreenState extends State<LogScreen> {
                 onDelete: _delete,
                 onEdit: _edit,
               ),
+              const SizedBox(height: Space.m),
+              // Routines right under the day, folded but highlighted.
+              _RoutinesSection(
+                open: _routinesOpen,
+                onToggle: () => setState(() => _routinesOpen = !_routinesOpen),
+                routines: _routines,
+                next: _nextRoutine,
+                canSaveToday: _today.isNotEmpty,
+                saveLabel: _isToday ? 'Save today as a routine' : 'Save this day as a routine',
+                onStart: _startRoutine,
+                onEdit: (r) => _openEditor(r),
+                onNew: () => _openEditor(null),
+                onPlan: _makePlan,
+                onSaveToday: () =>
+                    _openEditor(Routine(name: '', items: routineItemsFromEntries(_today))),
+              ),
               const SizedBox(height: Space.l),
               _SearchField(controller: _search, onChanged: () => setState(() {})),
               const SizedBox(height: Space.m),
@@ -309,7 +341,7 @@ class _LogScreenState extends State<LogScreen> {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, 0),
+          padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, navClearance),
           sliver: searching
               ? (matches.isEmpty
                     ? SliverToBoxAdapter(
@@ -358,27 +390,6 @@ class _LogScreenState extends State<LogScreen> {
                       ),
                   ],
                 ),
-        ),
-        // Routines sit at the end, folded, so the page opens on the day.
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(Space.gutter, Space.s, Space.gutter, navClearance),
-          sliver: SliverToBoxAdapter(
-            child: searching
-                ? const SizedBox.shrink()
-                : _RoutinesSection(
-                    open: _routinesOpen,
-                    onToggle: () => setState(() => _routinesOpen = !_routinesOpen),
-                    routines: _routines,
-                    canSaveToday: _today.isNotEmpty,
-                    saveLabel: _isToday ? 'Save today as a routine' : 'Save this day as a routine',
-                    onStart: _startRoutine,
-                    onEdit: (r) => _openEditor(r),
-                    onNew: () => _openEditor(null),
-                    onPlan: _makePlan,
-                    onSaveToday: () =>
-                        _openEditor(Routine(name: '', items: routineItemsFromEntries(_today))),
-                  ),
-          ),
         ),
       ],
     );
@@ -540,17 +551,6 @@ class _SearchField extends StatelessWidget {
   }
 }
 
-IconData _categoryIcon(GymCategory c) => switch (c) {
-  GymCategory.chest => Icons.fitness_center_rounded,
-  GymCategory.back => Icons.rowing_rounded,
-  GymCategory.shoulders => Icons.accessibility_new_rounded,
-  GymCategory.arms => Icons.sports_gymnastics_rounded,
-  GymCategory.legs => Icons.directions_walk_rounded,
-  GymCategory.core => Icons.self_improvement_rounded,
-  GymCategory.cardio => Icons.directions_run_rounded,
-  GymCategory.fullBody => Icons.sports_martial_arts_rounded,
-};
-
 /// One muscle group, closed by default so the page stays short. Open, it
 /// lists what you do most, then the lifts most coaches prescribe, with the
 /// rest folded under "More".
@@ -643,7 +643,7 @@ class _ExerciseGroup extends StatelessWidget {
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
-                        _categoryIcon(category),
+                        categoryIcon(category),
                         size: 20,
                         color: open ? Palette.onAccent : Palette.slate,
                       ),
@@ -775,6 +775,7 @@ class _RoutinesSection extends StatelessWidget {
     required this.open,
     required this.onToggle,
     required this.saveLabel,
+    this.next,
     required this.routines,
     required this.canSaveToday,
     required this.onStart,
@@ -786,6 +787,7 @@ class _RoutinesSection extends StatelessWidget {
 
   final bool open;
   final VoidCallback onToggle;
+  final Routine? next;
   final String saveLabel;
   final VoidCallback onPlan;
   final List<Routine> routines;
@@ -802,10 +804,11 @@ class _RoutinesSection extends StatelessWidget {
       children: [
         SoftCard(
           onTap: onToggle,
+          color: Palette.highlight,
           padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.m),
           child: Row(
             children: [
-              Icon(Icons.playlist_play_rounded, color: Palette.slate),
+              Icon(Icons.playlist_play_rounded, color: Palette.accent),
               const SizedBox(width: Space.m),
               Expanded(
                 child: Text(
@@ -813,12 +816,24 @@ class _RoutinesSection extends StatelessWidget {
                   style: AppType.bodyStrong,
                 ),
               ),
-              TextButton.icon(
-                onPressed: onNew,
-                icon: const Icon(Icons.add_rounded, size: 20),
-                label: const Text('New'),
-                style: TextButton.styleFrom(minimumSize: const Size(0, 36)),
-              ),
+              if (next case final r?)
+                FilledButton.icon(
+                  onPressed: () => onStart(r),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: Text('Next: ${r.name}', overflow: TextOverflow.ellipsis),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    maximumSize: const Size(170, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: Space.m),
+                  ),
+                )
+              else
+                TextButton.icon(
+                  onPressed: onNew,
+                  icon: const Icon(Icons.add_rounded, size: 20),
+                  label: const Text('New'),
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 36)),
+                ),
               AnimatedRotation(
                 turns: open ? 0.5 : 0,
                 duration: const Duration(milliseconds: 200),

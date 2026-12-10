@@ -3,13 +3,18 @@
   - USDA FoodData Central SR Legacy (CC0): a curated list of basic foods, with
     real portion weights.
   - A few staples USDA lacks, with typical label values (marked as such).
-Usage: python -I build_foods.py <INDB.xlsx> <sr_legacy_dir> <out.json>
+  - USDA FNDDS (survey foods, CC0): everyday dishes and drinks as eaten, with
+    portions, when a FNDDS folder is given.
+  - More SR Legacy basics (fruit, vegetables, dairy, poultry, fish, legumes,
+    nuts, grains, fats) with real portions.
+Usage: python -I build_foods.py <INDB.xlsx> <sr_legacy_dir> <out.json> [fndds_dir]
 """
 import csv, json, re, sys
 sys.path.insert(0, __import__('os').path.dirname(__file__))
 from xlsx import rows
 
 indb_path, sr_dir, out_path = sys.argv[1:4]
+fndds_dir = sys.argv[4] if len(sys.argv) > 4 else None
 
 def clean(s):
     return re.sub(r'\s+', ' ', s.replace('\xa0', ' ')).strip()
@@ -231,12 +236,139 @@ for name, unit, g, k, p, c, fat, carb in TYPICAL:
                   'n': name, 'u': unit, 'g': g, 'k': k, 'p': p, 'f': fat, 'cb': carb,
                   'c': c, 't': 1})
 
+# --- 4. More foods: wider SR Legacy basics and FNDDS dishes -----------------
+def norm(name):
+    return re.sub(r'[^a-z0-9]+', ' ', name.lower()).strip()
+
+seen = {norm(f['n']) for f in foods}
+seen_ids = {f['i'] for f in foods}
+
+PREFERRED = ('piece', 'cup', 'slice', 'medium', 'small', 'large', 'serving', 'bowl', 'roti',
+             'naan', 'idli', 'dosa', 'tbsp', 'tablespoon', 'oz', 'glass', 'bar', 'egg', 'fillet')
+
+def best_portion(rows_for_food):
+    """The most everyday usable portion: a real weight, an ordinary word
+    ("1 cup", "1 piece") over odd ones ("individual school container")."""
+    usable = [(l, g) for l, g in rows_for_food if g > 0 and 'not specified' not in l.lower()]
+    if not usable:
+        return None
+    def rank(p):
+        words = re.sub(r'^[\d/.\s]+', '', p[0].lower()).split()
+        first = words[0] if words else ''
+        if first.rstrip('s,') in PREFERRED:
+            return 0
+        return 1 if len(words) <= 2 and not any(w[:1].isupper() for w in p[0].split()[1:]) else 2
+    return min(usable, key=rank)
+
+def add(prefix, fid, name, portion, n100, common=0):
+    key = norm(name)
+    if not key or key in seen or prefix + fid in seen_ids:
+        return False
+    if '1008' not in n100 or '1003' not in n100:
+        return False
+    unit, grams = portion if portion else ('100 g', 100.0)
+    if grams <= 0:
+        return False
+    k = n100['1008'] * grams / 100
+    # Same rule as INDB: over 900 kcal per unit is a platter, not a portion.
+    if round(k) < 1 or k > 900:
+        return False
+    seen.add(key)
+    seen_ids.add(prefix + fid)
+    foods.append({
+        'i': prefix + fid, 'n': name, 'u': unit, 'g': round(grams, 1),
+        'k': round(k), 'p': round(n100['1003'] * grams / 100, 1),
+        'f': round(n100.get('1004', 0) * grams / 100, 1),
+        'cb': round(n100.get('1005', 0) * grams / 100, 1), 'c': common,
+    })
+    return True
+
+# FNDDS uses the older nutrient numbers: 208 kcal, 203 protein, 204 fat, 205 carbs.
+NUTRIENT_IDS = {'1008': '1008', '1003': '1003', '1004': '1004', '1005': '1005',
+                '208': '1008', '203': '1003', '204': '1004', '205': '1005'}
+
+def load_nutrients(path, ids):
+    out = {}
+    with open(path, encoding='utf-8') as f:
+        for r in csv.DictReader(f):
+            nid = NUTRIENT_IDS.get(r['nutrient_id'])
+            if nid and r['fdc_id'] in ids:
+                out.setdefault(r['fdc_id'], {})[nid] = float(r['amount'])
+    return out
+
+# 4a. SR Legacy: plain ingredients from the groups people log most.
+SR_GROUPS = {'1', '4', '5', '9', '11', '12', '15', '16', '20'}
+SKIP = re.compile(r'babyfood|commodity|industrial|mechanically|imported|includes foods for usda|'
+                  r'separable fat|by-products|raw, frozen|unprepared', re.I)
+sr_pick = {}
+with open(f'{sr_dir}/food.csv', encoding='utf-8') as f:
+    for r in csv.DictReader(f):
+        d = r['description']
+        if r['food_category_id'] in SR_GROUPS and not SKIP.search(d) and d.count(',') <= 3:
+            sr_pick[r['fdc_id']] = d
+sr_nut = load_nutrients(f'{sr_dir}/food_nutrient.csv', set(sr_pick))
+sr_por = {}
+with open(f'{sr_dir}/food_portion.csv', encoding='utf-8') as f:
+    for r in csv.DictReader(f):
+        if r['fdc_id'] in sr_pick:
+            label = ' '.join(x for x in [r['amount'] if r['amount'] not in ('', '1', '1.0') else '',
+                                         r['modifier'] or units.get(r['measure_unit_id'], '')] if x)
+            sr_por.setdefault(r['fdc_id'], []).append((re.sub(r'\s+', ' ', label).strip(),
+                                                        float(r['gram_weight'] or 0)))
+sr_added = 0
+for fid, d in sr_pick.items():
+    if add('us:', fid, d, best_portion(sr_por.get(fid, [])), sr_nut.get(fid, {})):
+        sr_added += 1
+
+# 4b. FNDDS: dishes and drinks as eaten. A few everyday ones rank as staples.
+COMMON_FN = {'Dal', 'Bread, naan', 'Idli', 'Dosa, plain', 'Chicken curry', 'Biryani with chicken',
+             'Samosa', 'Palak Paneer', 'Vegetable curry', 'Lentil curry', 'Fish curry',
+             'Bread, chappatti or roti', 'Pizza, cheese, from frozen, thin crust',
+             'Oatmeal, regular or quick, made with water, no added fat', 'Peanut butter'}
+fn_added = 0
+if fndds_dir:
+    skip_cats = set()
+    with open(f'{fndds_dir}/wweia_food_category.csv', encoding='utf-8') as f:
+        for r in csv.DictReader(f):
+            name = r['wweia_food_category_description'].lower()
+            if any(w in name for w in ('baby', 'formula', 'human milk', 'water', 'not included')):
+                skip_cats.add(r['wweia_food_category'])
+    fn_pick = {}
+    with open(f'{fndds_dir}/food.csv', encoding='utf-8') as f:
+        for r in csv.DictReader(f):
+            if r['food_category_id'] not in skip_cats and 'baby' not in r['description'].lower():
+                fn_pick[r['fdc_id']] = r['description']
+    fn_nut = load_nutrients(f'{fndds_dir}/food_nutrient.csv', set(fn_pick))
+    fn_por = {}
+    with open(f'{fndds_dir}/food_portion.csv', encoding='utf-8') as f:
+        for r in csv.DictReader(f):
+            if r['fdc_id'] in fn_pick:
+                fn_por.setdefault(r['fdc_id'], []).append(
+                    (re.sub(r'\s+', ' ', r['portion_description']).strip(), float(r['gram_weight'] or 0)))
+
+    def tidy(d):
+        # "Rice, brown, NS as to fat" -> "Rice, brown"; drop NFS and "NS as to" notes.
+        d = re.sub(r',\s*(NFS|NS as to [^,]*|from [^,]*restaurant[^,]*)', '', d)
+        return re.sub(r'\s+', ' ', d).strip(' ,')
+
+    for fid, d in fn_pick.items():
+        portion = best_portion(fn_por.get(fid, []))
+        if portion:
+            label, grams = portion
+            # "1 cup" stays; "1 roti (6\" dia)" keeps its words.
+            portion = (re.sub(r'^1\s+', '', label), grams)
+        name = tidy(d)
+        if add('fn:', fid, name, portion, fn_nut.get(fid, {}), 1 if name in COMMON_FN else 0):
+            fn_added += 1
+print('extra sr', sr_added, 'fndds', fn_added)
+
 foods.sort(key=lambda f: (-f['c'], f['n'].lower()))
 with open(out_path, 'w', encoding='utf-8') as f:
     json.dump({'version': 1,
                'sources': {
                    'in': 'Indian Nutrient Databank (INDB) 2024, values per serving',
                    'us': 'USDA FoodData Central, SR Legacy 2018 (CC0)',
+                   'fn': 'USDA FoodData Central, FNDDS 2021-2023 survey foods (CC0)',
                    'ty': 'Typical label values; check your pack'},
                'foods': foods}, f, ensure_ascii=False, separators=(',', ':'))
 

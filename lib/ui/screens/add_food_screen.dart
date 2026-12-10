@@ -11,6 +11,7 @@ import '../../diet/open_food_facts.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/soft_card.dart';
+import '../widgets/text_prompt.dart';
 import '../widgets/voice_sheet.dart';
 import 'barcode_scan_screen.dart';
 
@@ -186,6 +187,62 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
     }
   }
 
+  /// Packaged foods from Open Food Facts; picking one opens the own-food
+  /// sheet filled in, like a barcode scan.
+  Future<void> _searchOnline(String query) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(content: Text('Searching Open Food Facts…')));
+    final List<ScannedFood> found;
+    try {
+      found = await searchOpenFoodFacts(query);
+    } on FoodLookupFailed catch (e) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    messenger.hideCurrentSnackBar();
+    if (!mounted) return;
+    if (found.isEmpty) {
+      messenger.showSnackBar(SnackBar(content: Text('Nothing found online for "$query".')));
+      return;
+    }
+    final picked = await showModalBottomSheet<ScannedFood>(
+      context: context,
+      backgroundColor: Palette.chalk,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+      ),
+      builder: (context) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.symmetric(vertical: Space.m),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.s),
+                child: Text('From Open Food Facts', style: AppType.heading),
+              ),
+              for (final f in found)
+                ListTile(
+                  title: Text(f.name, style: AppType.bodyStrong),
+                  subtitle: Text(
+                    'per 100 g: ${f.kcal100.round()} kcal · '
+                    '${macros(f.protein100, f.carbs100, f.fat100)}',
+                    style: AppType.small,
+                  ),
+                  onTap: () => Navigator.pop(context, f),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && mounted) await _newFood(scanned: picked);
+  }
+
   Future<void> _newFood({ScannedFood? scanned}) async {
     final food = await showModalBottomSheet<FoodItem>(
       context: context,
@@ -289,7 +346,8 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
                       _Row(
                         title: e.name,
                         subtitle:
-                            '${e.amountText} · ${e.kcal.round()} kcal · ${_g(e.protein)} protein',
+                            '${cleanUnit(e.amountText)} · ${e.kcal.round()} kcal · '
+                            '${macros(e.protein, e.carbs, e.fat)}',
                         icon: Icons.history_rounded,
                         onTap: () => _again(e),
                       ),
@@ -299,12 +357,20 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
                     _Row(
                       title: f.name,
                       subtitle:
-                          '${f.unitText} · ${f.kcal.round()} kcal · ${_g(f.protein)} protein'
+                          '${f.unitText} · ${f.kcal.round()} kcal · ${f.macroText}'
                           '${f.source == FoodSource.typical ? ' · typical values' : ''}',
                       icon: f.source == FoodSource.yours ? Icons.person_rounded : null,
                       onTap: () => _pick(f),
                     ),
-                  const SizedBox(height: Space.l),
+                  if (q.length >= 3) ...[
+                    const SizedBox(height: Space.l),
+                    OutlinedButton.icon(
+                      onPressed: () => _searchOnline(q),
+                      icon: const Icon(Icons.travel_explore_rounded),
+                      label: Text('Search packaged foods online for "$q"'),
+                    ),
+                  ],
+                  const SizedBox(height: Space.s),
                   OutlinedButton.icon(
                     onPressed: _newFood,
                     icon: const Icon(Icons.add_rounded),
@@ -312,7 +378,8 @@ class _AddFoodScreenState extends State<AddFoodScreen> {
                   ),
                   const SizedBox(height: Space.m),
                   Text(
-                    'Food data: Indian Nutrient Databank (2024) and USDA FoodData Central. '
+                    'Food data: Indian Nutrient Databank (2024), USDA FoodData Central (SR Legacy '
+                    'and FNDDS) and Open Food Facts. '
                     'Indian dishes are logged by serving.',
                     style: AppType.small.copyWith(fontSize: 11),
                     textAlign: TextAlign.center,
@@ -661,6 +728,32 @@ class _CustomFoodSheetState extends State<_CustomFoodSheet> {
   }
 }
 
+/// Describe a meal straight from the Diet page: finds the foods, lets you
+/// check them, and logs them to [meal] on [day]. Returns how many were added.
+Future<int> describeMeal(BuildContext context, {required Meal meal, required DateTime day}) async {
+  final store = AppScope.storeOf(context);
+  final catalog = await FoodCatalog.load();
+  final usage = await store.foodUsage();
+  final custom = await store.customFoods();
+  if (!context.mounted) return 0;
+  final at = day == dietToday() ? DateTime.now() : DateTime(day.year, day.month, day.day, 12);
+  final entries = await showModalBottomSheet<List<FoodLogEntry>>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Palette.chalk,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+    ),
+    builder: (_) =>
+        _DescribeMealSheet(catalog: catalog, usage: usage, custom: custom, meal: meal, at: at),
+  );
+  for (final e in entries ?? const <FoodLogEntry>[]) {
+    await store.addFood(e);
+  }
+  return entries?.length ?? 0;
+}
+
 /// Type or say a meal; shows the foods found with amounts to adjust, and
 /// pops the entries to add.
 class _DescribeMealSheet extends StatefulWidget {
@@ -730,7 +823,91 @@ class _DescribeMealSheetState extends State<_DescribeMealSheet> {
     final n = g.amount == g.amount.roundToDouble()
         ? g.amount.toStringAsFixed(0)
         : g.amount.toStringAsFixed(1);
-    return g.grams ? '$n g' : '$n × ${g.food.unit}';
+    return g.grams ? '$n g' : '$n × ${cleanUnit(g.food.unit)}';
+  }
+
+  /// Type the amount, in grams or in the food's unit.
+  Future<void> _typeAmount(MealGuess g) async {
+    final text = await showTextPrompt(
+      context,
+      title: g.food.name,
+      label: g.grams ? 'Grams' : 'How many × ${cleanUnit(g.food.unit)}',
+      initial: _amountText(g).split(' ').first,
+      number: true,
+      confirm: 'Set',
+    );
+    final v = double.tryParse(text?.replaceAll(',', '.') ?? '');
+    if (v != null && v > 0 && mounted) setState(() => g.amount = v);
+  }
+
+  /// Grams or the food's own unit, for foods that know their weight.
+  void _toggleGrams(MealGuess g) {
+    final w = g.food.grams;
+    if (w == null) return;
+    setState(() {
+      if (g.grams) {
+        g.amount = (g.amount / w * 2).round() / 2;
+        if (g.amount <= 0) g.amount = 0.5;
+        g.grams = false;
+      } else {
+        g.amount = (g.amount * w).roundToDouble();
+        g.grams = true;
+      }
+    });
+  }
+
+  /// Pick another food from the ones found for this item.
+  Future<void> _swap(MealGuess g) async {
+    if (g.candidates.length < 2) return;
+    final picked = await showModalBottomSheet<FoodItem>(
+      context: context,
+      backgroundColor: Palette.chalk,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+      ),
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: Space.m),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.s),
+              child: Text('"${g.said}" could be', style: AppType.heading),
+            ),
+            for (final f in g.candidates)
+              ListTile(
+                selected: f.id == g.food.id,
+                title: Text(f.name, style: AppType.bodyStrong),
+                subtitle: Text(
+                  '${f.unitText} · ${f.kcal.round()} kcal · ${f.macroText}',
+                  style: AppType.small,
+                ),
+                onTap: () => Navigator.pop(context, f),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) setState(() => g.swapTo(picked));
+  }
+
+  /// A food that wasn't found: add it from the pack label, then include it.
+  Future<void> _addMissing(String name) async {
+    final food = await showModalBottomSheet<FoodItem>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Palette.chalk,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+      ),
+      builder: (_) => _CustomFoodSheet(initialName: name),
+    );
+    if (food == null || !mounted) return;
+    setState(() {
+      _parse!.notFound.remove(name);
+      _parse!.items.add(MealGuess(said: name, food: food, amount: 1, candidates: [food]));
+    });
   }
 
   void _step(MealGuess g, int dir) {
@@ -803,11 +980,51 @@ class _DescribeMealSheetState extends State<_DescribeMealSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(g.food.name, style: AppType.bodyStrong),
-                            Text(
-                              '${_amountText(g)} · ${g.kcal.round()} kcal · '
-                              '${g.protein.toStringAsFixed(1)} g protein',
-                              style: AppType.small,
+                            // Tap the name to swap the food, the amount to type it.
+                            InkWell(
+                              onTap: () => _swap(g),
+                              child: Row(
+                                children: [
+                                  Flexible(child: Text(g.food.name, style: AppType.bodyStrong)),
+                                  if (g.candidates.length > 1)
+                                    Icon(
+                                      Icons.swap_horiz_rounded,
+                                      size: 18,
+                                      color: Palette.graphite,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                InkWell(
+                                  onTap: () => _typeAmount(g),
+                                  child: Text(
+                                    _amountText(g),
+                                    style: AppType.small.copyWith(
+                                      color: Palette.accent,
+                                      fontWeight: FontWeight.w700,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                  ),
+                                ),
+                                if (g.food.grams != null)
+                                  InkWell(
+                                    onTap: () => _toggleGrams(g),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                                      child: Text(
+                                        g.grams ? '(use ${cleanUnit(g.food.unit)})' : '(use g)',
+                                        style: AppType.small.copyWith(fontSize: 12),
+                                      ),
+                                    ),
+                                  ),
+                                Text(
+                                  ' · ${g.kcal.round()} kcal · ${macros(g.protein, g.carbs, g.fat)}',
+                                  style: AppType.small,
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -830,11 +1047,14 @@ class _DescribeMealSheetState extends State<_DescribeMealSheet> {
                     ],
                   ),
                 ),
-              if (_parse!.notFound.isNotEmpty)
-                Text(
-                  'Not in the food list: ${_parse!.notFound.join(', ')}. Search or add them '
-                  'yourself.',
-                  style: AppType.small,
+              for (final name in [..._parse!.notFound])
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => _addMissing(name),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: Text('"$name" isn\u2019t in the list. Add it yourself'),
+                  ),
                 ),
               const SizedBox(height: Space.m),
               FilledButton(

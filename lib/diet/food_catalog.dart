@@ -27,7 +27,8 @@ class FoodItem {
     this.carbs,
   });
 
-  /// "in:ASC001", "us:173424", "ty:whey_protein", "my:12".
+  /// "in:ASC001", "us:173424" (SR Legacy), "fn:2705390" (FNDDS),
+  /// "ty:whey_protein", "my:12".
   final String id;
   final String name;
 
@@ -49,7 +50,7 @@ class FoodItem {
 
   FoodSource get source => switch (id.substring(0, 2)) {
     'in' => FoodSource.indian,
-    'us' => FoodSource.usda,
+    'us' || 'fn' => FoodSource.usda,
     'ty' => FoodSource.typical,
     _ => FoodSource.yours,
   };
@@ -60,7 +61,14 @@ class FoodItem {
 
   /// "1 chapati", "1 bowl", "2 tbsp"; units that already start with a number
   /// ("100 g", "2 tbsp") are shown as they are.
-  String get unitText => RegExp(r'^\d').hasMatch(unit) ? unit : '1 $unit';
+  String get unitText {
+    final u = cleanUnit(unit);
+    return RegExp(r'^\d').hasMatch(u) ? u : '1 $u';
+  }
+
+  /// "P 1 · C 27 · F 0" per unit, or just the protein when carbs and fat are
+  /// not known.
+  String get macroText => macros(protein, carbs, fat);
 
   factory FoodItem.fromJson(Map<String, Object?> j) => FoodItem(
     id: j['i']! as String,
@@ -133,4 +141,27 @@ class FoodCatalog {
     });
     return matches.take(limit).toList();
   }
+}
+
+/// A unit without database leftovers: 'medium (7" to 7-7/8" long)' becomes
+/// "medium", "oz (23 whole kernels)" becomes "oz"; "1 scoop (30 g)" stays.
+String cleanUnit(String unit) {
+  // Brackets that only give a weight ("1 scoop (30 g)") are worth keeping.
+  final u = unit
+      .replaceAllMapped(
+        RegExp(r'\s*\(([^)]*)\)'),
+        (m) => RegExp(r'^\d+(\.\d+)?\s*(g|ml)$').hasMatch(m[1]!.trim()) ? ' (${m[1]!.trim()})' : '',
+      )
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return u.isEmpty ? unit.trim() : u;
+}
+
+/// "P 21 · C 40 · F 9" in grams; protein alone ("21 g protein") when carbs
+/// and fat are unknown.
+String macros(double protein, double? carbs, double? fat) {
+  String g(double v) =>
+      v >= 10 ? '${v.round()}' : (v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1));
+  if (carbs == null && fat == null) return '${g(protein)} g protein';
+  return 'P ${g(protein)} · C ${g(carbs ?? 0)} · F ${g(fat ?? 0)}';
 }

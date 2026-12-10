@@ -43,8 +43,9 @@ class _WeeklyReportCardState extends State<WeeklyReportCard> {
         if (data == null) return const SizedBox.shrink();
         final (stats, report) = data;
         final thisWeek = !stats.weekStart.isBefore(startOfWeek(DateTime.now()));
+        // A report in points previews its first point, without the bullet.
         final preview =
-            report?.text ??
+            report?.text.split('\n').first.replaceFirst(RegExp(r'^•\s*'), '') ??
             '${stats.days} ${stats.days == 1 ? 'day' : 'days'}, ${stats.totalSets} sets'
                 '${stats.records.isEmpty ? '' : ', ${stats.records.length} '
                           '${stats.records.length == 1 ? 'record' : 'records'}'}.';

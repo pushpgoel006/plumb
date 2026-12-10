@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../app.dart';
 import '../../data/units.dart';
 import '../../diet/diet_log.dart';
+import '../../ai/ai_settings.dart';
 import '../../diet/food_catalog.dart';
 import '../../diet/insights.dart';
 import '../../diet/targets.dart';
@@ -128,6 +129,15 @@ class _DietScreenState extends State<DietScreen> {
       ),
     );
     if (added == true) {
+      _reload();
+      widget.onChanged();
+    }
+  }
+
+  /// "2 rotis and dal" straight into this meal, with the AI.
+  Future<void> _describe(Meal meal) async {
+    final added = await describeMeal(context, meal: meal, day: _day);
+    if (added > 0 && mounted) {
       _reload();
       widget.onChanged();
     }
@@ -279,6 +289,7 @@ class _DietScreenState extends State<DietScreen> {
                       if (e.meal == meal) e,
                   ],
                   onAdd: () => _add(meal),
+                  onDescribe: groqKey.value == null ? null : () => _describe(meal),
                   onDelete: _delete,
                   onSave: (items) => _saveMeal(meal, items),
                 ),
@@ -349,7 +360,7 @@ class _TargetsCard extends StatelessWidget {
                   value: totals.kcal,
                   target: targets.calories.toDouble(),
                   unit: 'kcal',
-                  color: Palette.accent,
+                  color: Palette.ring,
                   // Going over matters when losing fat; less so otherwise.
                   overIsBad: goal == DietGoal.lose,
                 ),
@@ -527,6 +538,7 @@ class _MealCard extends StatelessWidget {
     required this.meal,
     required this.entries,
     required this.onAdd,
+    this.onDescribe,
     required this.onDelete,
     required this.onSave,
   });
@@ -534,6 +546,7 @@ class _MealCard extends StatelessWidget {
   final Meal meal;
   final List<FoodLogEntry> entries;
   final VoidCallback onAdd;
+  final VoidCallback? onDescribe;
   final ValueChanged<FoodLogEntry> onDelete;
   final ValueChanged<List<FoodLogEntry>> onSave;
 
@@ -555,7 +568,7 @@ class _MealCard extends StatelessWidget {
                     Text(
                       entries.isEmpty
                           ? 'Nothing yet'
-                          : '${t.kcal.round()} kcal · ${t.protein.round()} g protein',
+                          : '${t.kcal.round()} kcal · ${macros(t.protein, t.carbs, t.fat)}',
                       style: AppType.small.copyWith(fontSize: 12),
                     ),
                   ],
@@ -567,6 +580,12 @@ class _MealCard extends StatelessWidget {
                   tooltip: 'Save as a meal',
                   icon: const Icon(Icons.bookmark_add_outlined, size: 20),
                   color: Palette.graphite,
+                ),
+              if (onDescribe != null)
+                IconButton(
+                  onPressed: onDescribe,
+                  tooltip: 'Describe what you ate',
+                  icon: Icon(Icons.auto_awesome_rounded, size: 20, color: Palette.accent2),
                 ),
               IconButton.filled(
                 onPressed: onAdd,
@@ -595,8 +614,8 @@ class _MealCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          '${e.amountText} · ${e.kcal.round()} kcal · '
-                          '${e.protein >= 10 ? e.protein.round() : e.protein.toStringAsFixed(1)} g',
+                          '${cleanUnit(e.amountText)} · ${e.kcal.round()} kcal · '
+                          '${macros(e.protein, e.carbs, e.fat)}',
                           style: AppType.small.copyWith(fontSize: 12),
                         ),
                       ],

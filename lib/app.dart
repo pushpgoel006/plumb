@@ -5,6 +5,7 @@ import 'package:home_widget/home_widget.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'diet/diet_log.dart';
 import 'home_widget_sync.dart';
+import 'reminders/reminders.dart';
 import 'ui/screens/add_food_screen.dart';
 import 'theme/theme_mode.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
@@ -81,9 +82,16 @@ class _HomeShellState extends State<HomeShell> {
   /// Bumped when the weight unit changes, so every page redraws its numbers.
   int _unitRevision = 0;
 
+  /// The home-screen widget and the gym reminders both reflect your log.
+  void _refreshOutside() {
+    final store = AppScope.storeOf(context);
+    syncHomeWidget(store);
+    rescheduleReminders(store);
+  }
+
   void _changed() {
     setState(() => _revision++);
-    syncHomeWidget(AppScope.storeOf(context));
+    _refreshOutside();
   }
 
   /// The coach button slides away while you scroll down a page, so it never
@@ -112,7 +120,7 @@ class _HomeShellState extends State<HomeShell> {
   StreamSubscription<Uri?>? _widgetTaps;
   late final _lifecycle = AppLifecycleListener(
     onHide: () {
-      if (mounted) syncHomeWidget(AppScope.storeOf(context));
+      if (mounted) _refreshOutside();
     },
   );
 
@@ -121,7 +129,7 @@ class _HomeShellState extends State<HomeShell> {
     super.initState();
     weightUnit.addListener(_unitChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) syncHomeWidget(AppScope.storeOf(context));
+      if (mounted) _refreshOutside();
     });
     _lifecycle;
     _widgetTaps = HomeWidget.widgetClicked.listen(_openFromWidget);
@@ -294,23 +302,38 @@ class AskCoachButton extends StatelessWidget {
         message: 'Ask coach',
         child: GestureDetector(
           onTap: onPressed,
+          // A pill: the sparkle and the word "Ask", so it reads as the AI.
           child: Container(
-            width: 64,
-            height: 64,
-            padding: const EdgeInsets.all(6),
+            height: 56,
+            padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(28),
               color: Palette.accent.withValues(alpha: 0.18),
             ),
             child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: Space.l),
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(23),
                 color: Palette.accent,
                 boxShadow: [
-                  BoxShadow(color: Color(0x66E5603B), blurRadius: 18, offset: Offset(0, 6)),
+                  BoxShadow(
+                    color: Palette.accent.withValues(alpha: 0.4),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
                 ],
               ),
-              child: Icon(Icons.auto_awesome_rounded, color: Palette.onAccent, size: 24),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.auto_awesome_rounded, color: Palette.accent2, size: 20),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Ask',
+                    style: AppType.bodyStrong.copyWith(color: Palette.onAccent, fontSize: 16),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

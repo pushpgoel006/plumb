@@ -4,13 +4,16 @@ import 'package:intl/intl.dart';
 import '../../app.dart';
 import '../../data/dashboard_stats.dart';
 import '../../engine/exercise.dart';
-import '../../engine/exercises.dart';
 import '../../gym/activity.dart';
 import '../../gym/day_classifier.dart';
 import '../../gym/muscles.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/theme_mode.dart';
 import '../../theme/tokens.dart';
+import '../../gym/form_coach.dart';
+import '../widgets/camera_sheet.dart';
+import '../widgets/category_icon.dart';
+import '../widgets/settings_button.dart';
 import '../widgets/dashboard_charts.dart';
 import '../widgets/anatomy_model.dart';
 import '../widgets/front_back_switch.dart';
@@ -22,10 +25,9 @@ import '../widgets/volume_heat_map.dart';
 import '../../gym/recovery.dart';
 import '../../data/units.dart';
 import '../../data/workout_store.dart';
-import '../../gym/gym_catalog.dart' show GymExercise, gymExerciseById;
+import '../../gym/gym_catalog.dart' show GymCategory, GymExercise, gymExerciseById;
 import '../../gym/strength.dart';
 import 'exercise_detail_screen.dart';
-import 'setup_screen.dart';
 
 class _ProgressData {
   const _ProgressData(
@@ -35,7 +37,11 @@ class _ProgressData {
     this.events,
     this.allSets,
     this.rom,
+    this.form,
   );
+
+  /// Form coach reports, one per camera exercise, most recent first.
+  final List<FormReport> form;
   final Map<ExerciseSpec, List<int>> rom;
   final List<LogEntry> entries;
   final List<TrainingEvent> events;
@@ -193,6 +199,7 @@ class _ProgressScreenState extends State<ProgressScreen> with AutomaticKeepAlive
     final store = AppScope.storeOf(context);
     final allSets = await store.sets(limit: 5000);
     final entries = await store.logEntries();
+    final reps = await store.repRows(since: DateTime.now().subtract(const Duration(days: 365)));
     final id = _exercise?.id;
     return _ProgressData(
       entries,
@@ -202,14 +209,10 @@ class _ProgressScreenState extends State<ProgressScreen> with AutomaticKeepAlive
       ),
       trainingEvents(cameraSets: allSets, logEntries: entries),
       allSets,
-      romBySet(await store.repRows(since: DateTime.now().subtract(const Duration(days: 365)))),
+      romBySet(reps),
+      FormReport.build(allSets, reps, DateTime.now()),
     );
   }
-
-  void _pickExercise(ExerciseSpec? spec) => setState(() {
-    _exercise = spec;
-    _data = _load();
-  });
 
   void _pickDate(DateTime day) => setState(() => _anchor = day);
 
@@ -263,6 +266,8 @@ class _ProgressScreenState extends State<ProgressScreen> with AutomaticKeepAlive
                 const PhotoButton(),
                 const SizedBox(width: Space.s),
                 const ThemeToggleButton(),
+                const SizedBox(width: Space.s),
+                SettingsButton(onClosed: widget.onSetSaved),
               ],
             ),
             const SizedBox(height: Space.l),
@@ -358,48 +363,35 @@ class _ProgressScreenState extends State<ProgressScreen> with AutomaticKeepAlive
   }
 
   Widget _camera(_ProgressData data) {
+    if (data.form.isEmpty) {
+      return SoftCard(
+        padding: const EdgeInsets.all(Space.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Count a set with the camera and this becomes your form coach: the one thing to '
+              'fix, how deep you go, and where your form slips.',
+              style: AppType.body,
+            ),
+            const SizedBox(height: Space.l),
+            FilledButton.icon(
+              onPressed: () => showCameraSheet(context, onDone: widget.onSetSaved),
+              icon: const Icon(Icons.videocam_rounded),
+              label: const Text('Count a set'),
+            ),
+          ],
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ExercisePicker(value: _exercise, onChanged: _pickExercise),
-        const SizedBox(height: Space.l),
-        if (data.camera.isEmpty)
-          _cameraEmpty()
-        else ...[
-          _ImprovementCard(summary: data.camera),
-          const SizedBox(height: Space.l),
-          if (data.camera.rating case final rating?) _RatingCard(rating: rating),
-          if (data.rom.isNotEmpty) ...[
-            const SizedBox(height: Space.l),
-            RomCard(rom: data.rom, only: _exercise),
-          ],
+        for (final (i, r) in data.form.indexed) ...[
+          _FormCard(report: r, initiallyOpen: i == 0),
+          const SizedBox(height: Space.m),
         ],
       ],
-    );
-  }
-
-  Widget _cameraEmpty() {
-    final spec = _exercise;
-    return SoftCard(
-      padding: const EdgeInsets.all(Space.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            spec == null
-                ? 'No camera sets yet. Count a set from Today to see your reps and form improve here.'
-                : 'No ${spec.name.toLowerCase()} sets yet.',
-            style: AppType.body,
-          ),
-          if (spec != null) ...[
-            const SizedBox(height: Space.l),
-            FilledButton(
-              onPressed: () => _push(SetupScreen(spec: spec)),
-              child: Text('Start a ${spec.name.toLowerCase()} set'),
-            ),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -928,215 +920,6 @@ class _ItemIcon extends StatelessWidget {
 // 4. Camera exercises
 // ---------------------------------------------------------------------------
 
-class _ExercisePicker extends StatelessWidget {
-  const _ExercisePicker({required this.value, required this.onChanged});
-  final ExerciseSpec? value;
-  final ValueChanged<ExerciseSpec?> onChanged;
-
-  static const _all = '';
-
-  @override
-  Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      tooltip: 'Choose an exercise',
-      initialValue: value?.id ?? _all,
-      onSelected: (id) => onChanged(id == _all ? null : exerciseById(id)),
-      position: PopupMenuPosition.under,
-      constraints: const BoxConstraints(minWidth: 280),
-      itemBuilder: (context) => [
-        _item(_all, 'All camera exercises', null),
-        for (final group in Equipment.values) ...[
-          PopupMenuItem<String>(
-            enabled: false,
-            height: 36,
-            child: Text(group.label, style: AppType.small),
-          ),
-          for (final e in exercises.where((e) => e.equipment == group))
-            _item(e.id, e.name, e.muscles),
-        ],
-      ],
-      child: Container(
-        height: 56,
-        padding: const EdgeInsets.only(left: 8, right: Space.l),
-        decoration: BoxDecoration(
-          color: Palette.surface,
-          borderRadius: BorderRadius.circular(Radii.control),
-          boxShadow: Shadows.card,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(color: Palette.slate, shape: BoxShape.circle),
-              child: Icon(
-                value == null ? Icons.apps_rounded : Icons.videocam_outlined,
-                size: 19,
-                color: Palette.surface,
-              ),
-            ),
-            const SizedBox(width: Space.m),
-            Expanded(child: Text(value?.name ?? 'All camera exercises', style: AppType.bodyStrong)),
-            Icon(Icons.keyboard_arrow_down_rounded, color: Palette.slate),
-          ],
-        ),
-      ),
-    );
-  }
-
-  PopupMenuItem<String> _item(String id, String name, String? note) {
-    final selected = (value?.id ?? _all) == id;
-    return PopupMenuItem<String>(
-      value: id,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(name, style: selected ? AppType.bodyStrong : AppType.body),
-                if (note != null) Text(note, style: AppType.small.copyWith(fontSize: 12)),
-              ],
-            ),
-          ),
-          if (selected) Icon(Icons.check_rounded, color: Palette.accent, size: 20),
-        ],
-      ),
-    );
-  }
-}
-
-class _CardHeader extends StatelessWidget {
-  const _CardHeader(this.title, {this.trailing});
-  final String title;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(child: Text(title, style: AppType.heading)),
-      ?trailing,
-    ],
-  );
-}
-
-class _ImprovementCard extends StatelessWidget {
-  const _ImprovementCard({required this.summary});
-  final ProgressSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final change = summary.repChange;
-    final sessions = summary.sessions;
-    return SoftCard(
-      padding: const EdgeInsets.all(Space.l + 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _CardHeader(
-            'Improvement',
-            trailing: change == null ? null : _ChangeBadge(change: change, unit: 'reps'),
-          ),
-          Text(
-            change == null
-                ? 'Reps per set. One more set and you\'ll see a trend.'
-                : 'Reps per set, from ${sessions.first.reps} in your first to '
-                      '${sessions.last.reps} in your latest. Best: ${summary.bestReps}.',
-            style: AppType.small,
-          ),
-          if (sessions.length >= 2) ...[
-            const SizedBox(height: Space.l),
-            ImprovementChart(sessions: sessions),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _RatingCard extends StatelessWidget {
-  const _RatingCard({required this.rating});
-  final FormRating rating;
-
-  @override
-  Widget build(BuildContext context) {
-    final change = rating.change;
-    return SoftCard(
-      padding: const EdgeInsets.all(Space.l + 2),
-      child: Row(
-        children: [
-          Semantics(
-            label: 'Form rating ${rating.score} out of 100',
-            excludeSemantics: true,
-            child: ScoreRing(score: rating.score, size: 116),
-          ),
-          const SizedBox(width: Space.l + 2),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Form rating', style: AppType.small),
-                Text(rating.label, style: AppType.title),
-                const SizedBox(height: Space.xs),
-                Text(
-                  'Average of your last ${rating.setsUsed} '
-                  '${rating.setsUsed == 1 ? 'set' : 'sets'}.',
-                  style: AppType.small,
-                ),
-                if (change != null) ...[
-                  const SizedBox(height: Space.s),
-                  _ChangeBadge(change: change, unit: 'points', suffix: ' vs before'),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChangeBadge extends StatelessWidget {
-  const _ChangeBadge({required this.change, required this.unit, this.suffix = ''});
-  final int change;
-  final String unit;
-  final String suffix;
-
-  @override
-  Widget build(BuildContext context) {
-    final up = change > 0;
-    final text = change == 0 ? 'No change$suffix' : '${up ? '+' : ''}$change $unit$suffix';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: 6),
-      decoration: BoxDecoration(
-        color: up ? Palette.accent.withValues(alpha: 0.12) : Palette.chalk,
-        borderRadius: BorderRadius.circular(Radii.control),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (change != 0) ...[
-            Icon(
-              up ? Icons.trending_up_rounded : Icons.trending_down_rounded,
-              size: 16,
-              color: up ? Palette.accent : Palette.graphite,
-            ),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            text,
-            style: AppType.small.copyWith(
-              color: up ? Palette.accent : Palette.graphite,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Strength: every logged exercise, its trend and records
 // ---------------------------------------------------------------------------
@@ -1155,13 +938,24 @@ class _StrengthItem {
   bool get hasWeights => sessions.any((s) => s.hasWeights);
 }
 
-class _StrengthSection extends StatelessWidget {
+class _StrengthSection extends StatefulWidget {
   const _StrengthSection({required this.entries, required this.onOpen});
   final List<LogEntry> entries;
   final Future<void> Function(Widget screen) onOpen;
 
   @override
+  State<_StrengthSection> createState() => _StrengthSectionState();
+}
+
+/// Lifts grouped by muscle group, each group folded; the one trained most
+/// recently starts open.
+class _StrengthSectionState extends State<_StrengthSection> {
+  Set<GymCategory>? _open;
+
+  @override
   Widget build(BuildContext context) {
+    final entries = widget.entries;
+    final onOpen = widget.onOpen;
     final byExercise = <String, List<LogEntry>>{};
     for (final e in entries) {
       byExercise.putIfAbsent(e.exerciseId, () => []).add(e);
@@ -1248,13 +1042,116 @@ class _StrengthSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: Space.l),
-        for (final item in items) ...[
-          _StrengthRow(
-            item: item,
-            onTap: () => onOpen(ExerciseDetailScreen(exercise: item.exercise)),
+        for (final g in groupLifts(items, (i) => i.exercise.category, (i) => i.lastDay)) ...[
+          _StrengthGroup(
+            category: g.category,
+            items: g.items,
+            open: (_open ??= {
+              groupLifts(items, (i) => i.exercise.category, (i) => i.lastDay).first.category,
+            }).contains(g.category),
+            onToggle: () => setState(
+              () =>
+                  _open!.contains(g.category) ? _open!.remove(g.category) : _open!.add(g.category),
+            ),
+            onOpen: (item) => onOpen(ExerciseDetailScreen(exercise: item.exercise)),
           ),
-          const SizedBox(height: Space.s),
+          const SizedBox(height: Space.m),
         ],
+      ],
+    );
+  }
+}
+
+/// Items grouped by [categoryOf], each group newest first, groups ordered by
+/// their most recent item.
+List<({GymCategory category, List<T> items})> groupLifts<T>(
+  List<T> items,
+  GymCategory Function(T) categoryOf,
+  DateTime Function(T) lastDay,
+) {
+  final by = <GymCategory, List<T>>{};
+  for (final i in items) {
+    by.putIfAbsent(categoryOf(i), () => []).add(i);
+  }
+  final groups = [
+    for (final MapEntry(key: c, value: list) in by.entries)
+      (category: c, items: list..sort((a, b) => lastDay(b).compareTo(lastDay(a)))),
+  ]..sort((a, b) => lastDay(b.items.first).compareTo(lastDay(a.items.first)));
+  return groups;
+}
+
+/// One muscle group of lifts: a header with how many are progressing, and
+/// the lifts when open.
+class _StrengthGroup extends StatelessWidget {
+  const _StrengthGroup({
+    required this.category,
+    required this.items,
+    required this.open,
+    required this.onToggle,
+    required this.onOpen,
+  });
+  final GymCategory category;
+  final List<_StrengthItem> items;
+  final bool open;
+  final VoidCallback onToggle;
+  final ValueChanged<_StrengthItem> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final progressing = items.where((i) => i.trend.status == OverloadStatus.progressing).length;
+    final last = items.first.lastDay;
+    final ago = dayOf(DateTime.now()).difference(dayOf(last)).inDays;
+    final when = ago == 0
+        ? 'today'
+        : ago == 1
+        ? 'yesterday'
+        : ago < 7
+        ? '$ago days ago'
+        : DateFormat('d MMM').format(last);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SoftCard(
+          onTap: onToggle,
+          padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.m),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: Palette.highlight, shape: BoxShape.circle),
+                child: Icon(categoryIcon(category), size: 20, color: Palette.accent),
+              ),
+              const SizedBox(width: Space.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(category.label, style: AppType.heading),
+                    Text(
+                      '${items.length} ${items.length == 1 ? 'lift' : 'lifts'}'
+                      '${progressing > 0 ? ' · $progressing progressing' : ''} · last $when',
+                      style: AppType.small,
+                    ),
+                  ],
+                ),
+              ),
+              AnimatedRotation(
+                turns: open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: Icon(Icons.expand_more_rounded, color: Palette.graphite),
+              ),
+            ],
+          ),
+        ),
+        if (open)
+          for (final item in items) ...[
+            const SizedBox(height: Space.s),
+            Padding(
+              padding: const EdgeInsets.only(left: Space.m),
+              child: _StrengthRow(item: item, onTap: () => onOpen(item)),
+            ),
+          ],
       ],
     );
   }
@@ -1388,4 +1285,140 @@ class _MiniTrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MiniTrendPainter old) => old.values != values || old.color != color;
+}
+
+/// One camera exercise as a form coach: the latest score in the header, and
+/// when open the thing to fix, depth, tempo, where form slips and the last
+/// session set by set.
+class _FormCard extends StatefulWidget {
+  const _FormCard({required this.report, this.initiallyOpen = false});
+  final FormReport report;
+  final bool initiallyOpen;
+
+  @override
+  State<_FormCard> createState() => _FormCardState();
+}
+
+class _FormCardState extends State<_FormCard> {
+  late bool _open = widget.initiallyOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.report;
+    final when = DateFormat('d MMM').format(r.last);
+    Widget point(IconData icon, String title, String body) => Padding(
+      padding: const EdgeInsets.only(top: Space.m),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(color: Palette.highlight, shape: BoxShape.circle),
+            child: Icon(icon, size: 18, color: Palette.accent),
+          ),
+          const SizedBox(width: Space.m),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppType.bodyStrong),
+                Text(body, style: AppType.small.copyWith(color: Palette.slate)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final fault = r.topFault;
+    final depth = r.depthNow ?? r.depthBefore;
+    return SoftCard(
+      onTap: () => setState(() => _open = !_open),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(r.spec.name, style: AppType.heading),
+                    Text(
+                      '${r.sets} ${r.sets == 1 ? 'set' : 'sets'} counted · last $when',
+                      style: AppType.small,
+                    ),
+                  ],
+                ),
+              ),
+              if (r.latestScore != null)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('${r.latestScore}', style: AppType.title),
+                    Text(
+                      r.scoreChange == null || r.scoreChange == 0
+                          ? 'form'
+                          : 'form ${r.scoreChange! > 0 ? '+' : ''}${r.scoreChange}',
+                      style: AppType.small.copyWith(
+                        color: (r.scoreChange ?? 0) > 0 ? Palette.accent : Palette.graphite,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              const SizedBox(width: Space.s),
+              AnimatedRotation(
+                turns: _open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: Icon(Icons.expand_more_rounded, color: Palette.graphite),
+              ),
+            ],
+          ),
+          if (_open) ...[
+            point(
+              Icons.build_circle_outlined,
+              'Fix first',
+              fault == null
+                  ? 'No repeated faults in your recent sets. Keep it up.'
+                  : '${fault.summary} on ${(100 * r.topFaultShare!).round()}% of reps. '
+                        '${fault.cue.replaceAll(RegExp(r'[.!]+$'), '')}.',
+            ),
+            if (depth != null)
+              point(
+                Icons.straighten_rounded,
+                'Depth',
+                r.depthNow != null && r.depthBefore != null
+                    ? '${r.depthNow}% of the full range this week, '
+                          '${r.depthNow! >= r.depthBefore! ? 'up' : 'down'} from ${r.depthBefore}%.'
+                    : 'You reach $depth% of the full range on average.',
+              ),
+            if (r.averageRep != null || r.breakdownRep != null)
+              point(
+                Icons.timer_outlined,
+                'Tempo and fatigue',
+                [
+                  if (r.averageRep case final d?)
+                    'About ${(d.inMilliseconds / 1000).toStringAsFixed(1)} s a rep.',
+                  if (r.breakdownRep case final n?)
+                    'Form usually slips from rep $n, so a set of ${n - 1} keeps it clean.'
+                  else
+                    'Form holds through your sets.',
+                ].join(' '),
+              ),
+            point(
+              Icons.list_alt_rounded,
+              'Last session',
+              [
+                for (final (i, l) in r.lastSession.indexed)
+                  'Set ${i + 1}: ${l.fullReps} full${l.shortReps > 0 ? ', ${l.shortReps} short' : ''}'
+                      '${l.score == null ? '' : ' · score ${l.score}'}',
+              ].join('\n'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
